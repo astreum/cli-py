@@ -3,12 +3,15 @@ from __future__ import annotations
 from typing import Any, List, Optional, Tuple
 
 from astreum import format_astre_amount
+from astreum.consensus.block.rate import calculate_quote_rate
+from astreum.storage.workers.claim_schedule import claim_cost, profit_floor
 
 from ..base import BasePage
 from ..element import PageElement
 
 LABEL_WIDTH = 21
 TRACKING_OFF = "Tracking is off."
+PLACEHOLDER = "Not measured"
 
 
 def format_bytes(n: int) -> str:
@@ -57,6 +60,15 @@ class StoragePage(BasePage):
             *self._section("INDEX", self._index(node)),
             *self._section("CLAIMS", self._claims(stats)),
             *self._section("EARNINGS", self._earnings(stats, config)),
+            *self._section(
+                "PROFITABILITY (CONFIG)", self._profit_config(node, config)
+            ),
+            *self._section(
+                "PROFITABILITY (CURRENT)", self._profit_current(node)
+            ),
+            *self._section(
+                "LOAN AUTOMATION", self._loan_automation(node, config)
+            ),
         ]
 
     @staticmethod
@@ -160,3 +172,175 @@ class StoragePage(BasePage):
         if window is not None:
             text += f"\nChecks run {window} blocks after a claim is sent."
         return text
+
+    @staticmethod
+    def _profit_config(node, config) -> str:
+        snapshot = getattr(node, "storage_profitability", None)
+        target = getattr(config, "storage_target_return", None)
+        if target is None:
+            target_text = PLACEHOLDER
+        else:
+            per_year = ((1 + target / 100) ** 365 - 1) * 100
+            target_text = f"{target:.4f} %/day ({per_year:.2f} %/yr)"
+
+        quote = _quote(node)
+        rate_text = PLACEHOLDER if quote is None else f"{float(quote):.4e} /block"
+
+        if snapshot is None:
+            floor_text = PLACEHOLDER
+        else:
+            floor_text = f"{profit_floor(max(1, snapshot.get('income_block', 0)), snapshot.get('service_block', 0))} blocks"
+
+        band = getattr(node, "storage_claim_band", 1) or 1
+        bytes_per_claim = getattr(node, "storage_claim_bytes_per_claim", 0) or 0
+        bid = getattr(node, "storage_claim_bid", 1) or 1
+        try:
+            cost_text = format_astre_amount(claim_cost(bid, bytes_per_claim, band))
+        except Exception:
+            cost_text = PLACEHOLDER
+
+        if snapshot is None:
+            proofs_text = PLACEHOLDER
+        else:
+            proofs_text = str(snapshot.get("proofs_budget", PLACEHOLDER))
+
+        blocks = getattr(node, "storage_blocks_per_day", None)
+        blocks_text = PLACEHOLDER if blocks is None else f"{blocks:.1f}"
+
+        return _rows(
+            [
+                ("Target Return", target_text),
+                ("Chain Rate", rate_text),
+                ("Profit Floor", floor_text),
+                ("Cost / Claim", cost_text),
+                ("Proofs / Claim", proofs_text),
+                ("Blocks / Day", blocks_text),
+            ]
+        )
+
+    @staticmethod
+    def _profit_current(node) -> str:
+        snapshot = getattr(node, "storage_profitability", None)
+
+        def measured(key, fmt=lambda value: str(value)):
+            if snapshot is None:
+                return PLACEHOLDER
+            value = snapshot.get(key)
+            if value is None:
+                return PLACEHOLDER
+            return fmt(value)
+
+        def astre(key):
+            return measured(key, format_astre_amount)
+
+        balance = snapshot.get("balance", 0) if snapshot is not None else 0
+        if snapshot is None:
+            growth_text = PLACEHOLDER
+        elif not balance:
+            growth_text = "no balance yet"
+        else:
+            growth_text = f"{snapshot.get('growth', 0.0):.4f} %/day"
+
+        return _rows(
+            [
+                ("Held Records", measured("held_records")),
+                ("Held Bytes", measured("held_bytes", format_bytes)),
+                ("Income / Block", astre("income_block")),
+                ("Service / Block", astre("service_block")),
+                ("Income / Day", astre("income_day")),
+                ("Service / Day", astre("service_day")),
+                ("Stable Income / Day", astre("stable_income_day")),
+                ("At-Risk Income / Day", astre("at_risk_income_day")),
+                ("Lanes At Risk", measured("lanes_at_risk")),
+                ("Lane Losses", measured("lane_losses")),
+                (
+                    "Avg Lane Lifetime",
+                    measured(
+                        "avg_lane_lifetime",
+                        lambda value: f"{value} blocks" if value else PLACEHOLDER,
+                    ),
+                ),
+                ("Account Balance", astre("balance")),
+                ("Balance Growth", growth_text),
+                (
+                    "Target Return",
+                    measured("target_return", lambda value: f"{value:.4f} %/day"),
+                ),
+                ("Verdict", measured("verdict")),
+                ("Bytes Needed", measured("bytes_needed", format_bytes)),
+                ("Loan Principal", astre("principal")),
+                ("Arrears", astre("arrears")),
+                ("Buyout Price", astre("buyout")),
+            ]
+        )
+
+    @staticmethod
+    def _loan_automation(node, config) -> str:
+        snapshot = getattr(node, "storage_profitability", None)
+        autopay = "On" if getattr(config, "storage_loan_autopay", False) else "Off"
+        runway = getattr(config, "storage_loan_runway_blocks", None)
+        runway_text = (
+            "One measured day" if runway is None else f"{runway} blocks"
+        )
+
+        def measured(key, fmt=lambda value: str(value)):
+            if snapshot is None:
+                return PLACEHOLDER
+            value = snapshot.get(key)
+            return PLACEHOLDER if value is None else fmt(value)
+
+        close = snapshot.get("close_rational") if snapshot is not None else None
+        if close is None:
+            close_text = PLACEHOLDER
+        else:
+            close_text = "rational" if close else "never"
+
+        trend = snapshot.get("quote_trend") if snapshot is not None else None
+        if trend is None:
+            trend = _quote_trend(node)
+
+        return _rows(
+            [
+                ("Autopay", autopay),
+                ("Runway Target", runway_text),
+                (
+                    "Worst Runway",
+                    measured(
+                        "worst_runway", lambda value: f"{int(value)} blocks"
+                    ),
+                ),
+                ("Next Top-up", measured("next_topup", format_astre_amount)),
+                ("Close Monitor", close_text),
+                ("Quote Trend", trend),
+            ]
+        )
+
+
+def _quote(node):
+    head = getattr(node, "latest_block", None)
+    if head is None:
+        return None
+    try:
+        quote = calculate_quote_rate(head)
+    except Exception:
+        return None
+    if not quote or quote <= 0:
+        return None
+    return quote
+
+
+def _quote_trend(node) -> str:
+    quote = _quote(node)
+    head = getattr(node, "latest_block", None)
+    if quote is None or head is None or not getattr(head, "height", 0):
+        return PLACEHOLDER
+    structural = 1.73 / head.height
+    value = float(quote)
+    ratio = value / structural if structural else 0
+    if ratio > 1.05:
+        verdict = "above path"
+    elif ratio < 0.95:
+        verdict = "below path"
+    else:
+        verdict = "on path"
+    return f"{value:.4e} /block ({verdict}; path {structural:.4e})"

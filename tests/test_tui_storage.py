@@ -170,6 +170,130 @@ class StoragePageIndexTests(unittest.TestCase):
         self.assertTrue(self.row(text, "New Records Queued").rstrip().endswith("Off"))
 
 
+class StoragePageProfitabilityTests(unittest.TestCase):
+    def make_node(self, balance=1_000_000_000):
+        node = provider_node()
+        node.storage_profitability = {
+            "held_records": 84,
+            "held_bytes": 1_092_000,
+            "income_block": 1_092_000,
+            "service_block": 1,
+            "income_day": 1_714_440_000,
+            "service_day": 1570,
+            "stable_income_day": 1_000_000_000,
+            "at_risk_income_day": 714_440_000,
+            "lanes_at_risk": 3,
+            "lane_losses": 2,
+            "avg_lane_lifetime": 500,
+            "balance": balance,
+            "growth": 0.1714,
+            "target_return": 0.0261,
+            "verdict": "hitting" if balance else "no balance yet",
+            "bytes_needed": 261,
+            "principal": 1460,
+            "arrears": 10,
+            "buyout": 1_460_000,
+            "proofs_budget": 1000,
+        }
+        node.storage_claim_bytes_per_claim = 300
+        node.storage_blocks_per_day = 1570.0
+        node.storage_claim_bid = 7
+        node.latest_block = SimpleNamespace(height=29_035)
+        node.config.storage_target_return = 0.0261
+        node.config.storage_claim_poll_seconds = 2
+        node.config.storage_loan_autopay = False
+        node.config.storage_loan_runway_blocks = None
+        node.config.storage_loan_close_horizon_blocks = 0
+        return node
+
+    def text(self, node):
+        _, text = page_text(SimpleNamespace(node=node, tx_tracker=None))
+        return text
+
+    def row(self, text, label):
+        return next(line for line in text.splitlines() if line.strip().startswith(label))
+
+    def test_three_sections_render_every_row(self):
+        from fractions import Fraction
+        from unittest.mock import patch
+
+        node = self.make_node()
+        with patch(
+            "modes.tui.pages.storage.calculate_quote_rate",
+            return_value=Fraction(596, 10_000_000),
+        ):
+            text = self.text(node)
+        for header in ("PROFITABILITY (CONFIG)", "PROFITABILITY (CURRENT)", "LOAN AUTOMATION"):
+            self.assertIn(header, text)
+        for label in (
+            "Target Return",
+            "Chain Rate",
+            "Profit Floor",
+            "Cost / Claim",
+            "Proofs / Claim",
+            "Blocks / Day",
+            "Held Records",
+            "Held Bytes",
+            "Income / Block",
+            "Service / Block",
+            "Income / Day",
+            "Service / Day",
+            "Stable Income / Day",
+            "At-Risk Income / Day",
+            "Lanes At Risk",
+            "Lane Losses",
+            "Avg Lane Lifetime",
+            "Account Balance",
+            "Balance Growth",
+            "Verdict",
+            "Bytes Needed",
+            "Loan Principal",
+            "Arrears",
+            "Buyout Price",
+            "Autopay",
+            "Runway Target",
+            "Worst Runway",
+            "Next Top-up",
+            "Close Monitor",
+            "Quote Trend",
+        ):
+            self.assertIn(label, text)
+
+    def test_target_shows_per_day_and_per_year(self):
+        node = self.make_node()
+        text = self.text(node)
+        line = self.row(text, "Target Return")
+        per_year = ((1 + 0.0261 / 100) ** 365 - 1) * 100
+        self.assertIn("0.0261 %/day", line)
+        self.assertIn(f"{per_year:.2f} %/yr", line)
+
+    def test_astre_rows_use_the_formatter(self):
+        node = self.make_node()
+        node.storage_profitability["income_day"] = 123_456_789
+        node.storage_profitability["buyout"] = 65_432_100
+        text = self.text(node)
+        self.assertIn(
+            format_astre_amount(123_456_789), self.row(text, "Income / Day")
+        )
+        self.assertIn(
+            format_astre_amount(65_432_100), self.row(text, "Buyout Price")
+        )
+
+    def test_zero_balance_degrades(self):
+        node = self.make_node(balance=0)
+        text = self.text(node)
+        self.assertIn("no balance yet", self.row(text, "Balance Growth"))
+        self.assertIn("no balance yet", self.row(text, "Verdict"))
+
+    def test_missing_snapshot_renders_placeholders(self):
+        node = self.make_node()
+        node.storage_profitability = None
+        text = self.text(node)
+        self.assertIn("PROFITABILITY (CURRENT)", text)
+        self.assertIn("Not measured", self.row(text, "Income / Block"))
+        self.assertIn("Not measured", self.row(text, "Verdict"))
+
+
 class MenuTests(unittest.TestCase):
     def test_menu_has_storage_before_settings(self):
         page = MenuPage()
