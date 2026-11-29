@@ -11,6 +11,13 @@ if str(ROOT) not in sys.path:
 from modes.tui.pages.settings import SettingsPage
 
 SAVED_MESSAGE = "Storage settings saved. Restart the CLI to apply."
+OPTION = SettingsPage.STORAGE_OPTION_INDEX
+TARGET = SettingsPage.STORAGE_TARGET_INDEX
+POLL = SettingsPage.STORAGE_POLL_INDEX
+RUNWAY = SettingsPage.STORAGE_RUNWAY_INDEX
+HORIZON = SettingsPage.STORAGE_HORIZON_INDEX
+AUTOPAY = SettingsPage.STORAGE_AUTOPAY_INDEX
+SAVE = SettingsPage.STORAGE_SAVE_INDEX
 
 
 class FakeApp:
@@ -40,14 +47,14 @@ class SettingsStorageTests(unittest.TestCase):
 
     def test_save_flashes_success(self):
         app, page = self.make()
-        page.elements[5].cycle_option()
+        page.elements[OPTION].cycle_option()
         page._handle_storage_save(app)
         self.assertEqual(app.flash_level, "success")
 
     def test_save_failure_flashes_error(self):
         self.settings_path.write_text("{not json", encoding="utf-8")
         app, page = self.make()
-        page.elements[5].cycle_option()
+        page.elements[OPTION].cycle_option()
         page._handle_storage_save(app)
         self.assertEqual(app.flash_level, "error")
 
@@ -62,6 +69,11 @@ class SettingsStorageTests(unittest.TestCase):
                 "Delete Validation Key",
                 "STORAGE",
                 "Long Term Provider",
+                "Target Return (%/day)",
+                "Claim Poll (s)",
+                "Loan Runway (blocks)",
+                "Close Horizon (blocks, 0 = measured)",
+                "Autopay",
                 "Save Storage Settings",
             ],
         )
@@ -70,55 +82,72 @@ class SettingsStorageTests(unittest.TestCase):
 
     def test_option_starts_from_config(self):
         _, page = self.make({"is_storage_provider": True})
-        self.assertEqual(page.elements[5].selected_option, "On")
+        self.assertEqual(page.elements[OPTION].selected_option, "On")
         _, page = self.make()
-        self.assertEqual(page.elements[5].selected_option, "Off")
+        self.assertEqual(page.elements[OPTION].selected_option, "Off")
 
     def test_save_button_disabled_until_changed(self):
         _, page = self.make()
-        self.assertFalse(page.elements[6].selectable)
-        page.index = 5
+        self.assertFalse(page.elements[SAVE].selectable)
+        page.index = OPTION
         page.navigate(forward=True)
-        self.assertEqual(page.index, 1)
-        page.elements[5].cycle_option()
-        self.assertTrue(page.elements[6].selectable)
-        page.index = 5
+        self.assertEqual(page.index, TARGET)
+        page.elements[OPTION].cycle_option()
+        self.assertTrue(page.elements[SAVE].selectable)
+        page.index = OPTION
         page.navigate(forward=True)
-        self.assertEqual(page.index, 6)
+        self.assertEqual(page.index, TARGET)
+
+    def test_editing_a_number_enables_save(self):
+        _, page = self.make({"storage_claim_poll_seconds": 2})
+        page.elements[POLL].input[0] = "5"
+        self.assertTrue(page.elements[SAVE].selectable)
 
     def test_toggle_back_disables_save(self):
         _, page = self.make()
-        page.elements[5].cycle_option()
-        page.elements[5].cycle_option()
-        self.assertFalse(page.elements[6].selectable)
+        page.elements[OPTION].cycle_option()
+        page.elements[OPTION].cycle_option()
+        self.assertFalse(page.elements[SAVE].selectable)
 
-    def test_save_writes_only_the_key(self):
+    def test_save_writes_the_provider_and_autopay(self):
         self.settings_path.write_text(
             json.dumps({"cli": {"api_port": 1}, "node": {"x": 2}}), encoding="utf-8"
         )
         app, page = self.make()
-        page.elements[5].cycle_option()
+        page.elements[OPTION].cycle_option()
         page._handle_storage_save(app)
         self.assertEqual(
             json.loads(self.settings_path.read_text(encoding="utf-8")),
-            {"cli": {"api_port": 1}, "node": {"x": 2, "is_storage_provider": True}},
+            {
+                "cli": {"api_port": 1},
+                "node": {
+                    "x": 2,
+                    "is_storage_provider": True,
+                    "storage_loan_autopay": False,
+                },
+            },
         )
         self.assertIs(app.configs["node"]["is_storage_provider"], True)
         self.assertEqual(app.flash_message, SAVED_MESSAGE)
 
     def test_save_creates_missing_file(self):
         app, page = self.make()
-        page.elements[5].cycle_option()
+        page.elements[OPTION].cycle_option()
         page._handle_storage_save(app)
         self.assertEqual(
             json.loads(self.settings_path.read_text(encoding="utf-8")),
-            {"node": {"is_storage_provider": True}},
+            {
+                "node": {
+                    "is_storage_provider": True,
+                    "storage_loan_autopay": False,
+                }
+            },
         )
 
     def test_save_with_invalid_json_flashes_and_keeps_file(self):
         self.settings_path.write_text("{not json", encoding="utf-8")
         app, page = self.make()
-        page.elements[5].cycle_option()
+        page.elements[OPTION].cycle_option()
         page._handle_storage_save(app)
         self.assertEqual(self.settings_path.read_text(encoding="utf-8"), "{not json")
         self.assertIsNotNone(app.flash_message)
@@ -127,13 +156,78 @@ class SettingsStorageTests(unittest.TestCase):
 
     def test_focus_lands_on_option_after_save(self):
         app, page = self.make()
-        page.elements[5].cycle_option()
-        page.index = 6
+        page.elements[OPTION].cycle_option()
+        page.index = SAVE
         page._handle_storage_save(app)
         page.load_elements(app=app)
         page.ensure_focus()
-        self.assertEqual(page.index, 5)
-        self.assertEqual(page.elements[5].selected_option, "On")
+        self.assertEqual(page.index, OPTION)
+        self.assertEqual(page.elements[OPTION].selected_option, "On")
+
+    def test_prefill_reflects_saved_settings(self):
+        _, page = self.make(
+            {
+                "storage_target_return": 0.05,
+                "storage_claim_poll_seconds": 3,
+                "storage_loan_runway_blocks": 100,
+                "storage_loan_close_horizon_blocks": 7,
+                "storage_loan_autopay": True,
+            }
+        )
+        self.assertEqual(page.elements[TARGET].input, ["0.05"])
+        self.assertEqual(page.elements[POLL].input, ["3"])
+        self.assertEqual(page.elements[RUNWAY].input, ["100"])
+        self.assertEqual(page.elements[HORIZON].input, ["7"])
+        self.assertEqual(page.elements[AUTOPAY].selected_option, "On")
+
+    def test_save_writes_all_five_keys(self):
+        app, page = self.make()
+        page.elements[TARGET].input[0] = "0.07"
+        page.elements[POLL].input[0] = "4"
+        page.elements[RUNWAY].input[0] = "200"
+        page.elements[HORIZON].input[0] = "9"
+        page.elements[AUTOPAY].cycle_option()
+        page._handle_storage_save(app)
+        node = json.loads(self.settings_path.read_text(encoding="utf-8"))["node"]
+        self.assertEqual(node["storage_target_return"], 0.07)
+        self.assertEqual(node["storage_claim_poll_seconds"], 4)
+        self.assertEqual(node["storage_loan_runway_blocks"], 200)
+        self.assertEqual(node["storage_loan_close_horizon_blocks"], 9)
+        self.assertIs(node["storage_loan_autopay"], True)
+        self.assertEqual(app.flash_message, SAVED_MESSAGE)
+
+    def test_empty_inputs_keep_the_saved_value(self):
+        self.settings_path.write_text(
+            json.dumps({"node": {"storage_claim_poll_seconds": 3}}),
+            encoding="utf-8",
+        )
+        app, page = self.make({"storage_claim_poll_seconds": 3})
+        page.elements[POLL].input[0] = ""
+        page.elements[TARGET].input[0] = "0.03"
+        page._handle_storage_save(app)
+        node = json.loads(self.settings_path.read_text(encoding="utf-8"))["node"]
+        self.assertEqual(node["storage_claim_poll_seconds"], 3)
+        self.assertEqual(node["storage_target_return"], 0.03)
+
+    def test_invalid_input_flashes_and_writes_nothing(self):
+        self.settings_path.write_text(
+            json.dumps({"node": {"x": 1}}), encoding="utf-8"
+        )
+        app, page = self.make()
+        page.elements[TARGET].input[0] = "abc"
+        page._handle_storage_save(app)
+        self.assertEqual(app.flash_level, "error")
+        self.assertEqual(
+            json.loads(self.settings_path.read_text(encoding="utf-8")),
+            {"node": {"x": 1}},
+        )
+
+    def test_out_of_range_input_writes_nothing(self):
+        app, page = self.make()
+        page.elements[POLL].input[0] = "0"
+        page._handle_storage_save(app)
+        self.assertEqual(app.flash_level, "error")
+        self.assertFalse(self.settings_path.exists())
 
 
 if __name__ == "__main__":

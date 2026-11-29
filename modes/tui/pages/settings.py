@@ -13,7 +13,12 @@ from ..element import PageElement
 class SettingsPage(BasePage):
     ACCOUNT_INPUT_INDEX = 1
     STORAGE_OPTION_INDEX = 5
-    STORAGE_SAVE_INDEX = 6
+    STORAGE_TARGET_INDEX = 6
+    STORAGE_POLL_INDEX = 7
+    STORAGE_RUNWAY_INDEX = 8
+    STORAGE_HORIZON_INDEX = 9
+    STORAGE_AUTOPAY_INDEX = 10
+    STORAGE_SAVE_INDEX = 11
 
     def __init__(self) -> None:
         super().__init__(title="Settings")
@@ -33,6 +38,27 @@ class SettingsPage(BasePage):
                     selected=1 if self._saved_storage_provider(app) else 0,
                 ),
                 PageElement(
+                    label="Target Return (%/day)",
+                    input=[self._saved_text(app, "storage_target_return")],
+                ),
+                PageElement(
+                    label="Claim Poll (s)",
+                    input=[self._saved_text(app, "storage_claim_poll_seconds")],
+                ),
+                PageElement(
+                    label="Loan Runway (blocks)",
+                    input=[self._saved_text(app, "storage_loan_runway_blocks")],
+                ),
+                PageElement(
+                    label="Close Horizon (blocks, 0 = measured)",
+                    input=[self._saved_text(app, "storage_loan_close_horizon_blocks")],
+                ),
+                PageElement(
+                    label="Autopay",
+                    options=["Off", "On"],
+                    selected=1 if self._saved_autopay(app) else 0,
+                ),
+                PageElement(
                     label="Save Storage Settings",
                     action=self._handle_storage_save,
                     enabled=lambda: self._storage_dirty(app),
@@ -42,19 +68,92 @@ class SettingsPage(BasePage):
     def _saved_storage_provider(self, app: "App") -> bool:
         return app.configs["node"].get("is_storage_provider") is True
 
+    def _saved_autopay(self, app: "App") -> bool:
+        return app.configs["node"].get("storage_loan_autopay") is True
+
+    def _saved_text(self, app: "App", key: str) -> str:
+        value = app.configs["node"].get(key)
+        return "" if value is None else str(value)
+
     def _storage_dirty(self, app: "App") -> bool:
+        node = app.configs["node"]
         selected = self.elements[self.STORAGE_OPTION_INDEX].selected_option == "On"
-        return selected != self._saved_storage_provider(app)
+        if selected != self._saved_storage_provider(app):
+            return True
+        autopay = self.elements[self.STORAGE_AUTOPAY_INDEX].selected_option == "On"
+        if autopay != self._saved_autopay(app):
+            return True
+        for index, key in (
+            (self.STORAGE_TARGET_INDEX, "storage_target_return"),
+            (self.STORAGE_POLL_INDEX, "storage_claim_poll_seconds"),
+            (self.STORAGE_RUNWAY_INDEX, "storage_loan_runway_blocks"),
+            (self.STORAGE_HORIZON_INDEX, "storage_loan_close_horizon_blocks"),
+        ):
+            element = self.elements[index]
+            raw = element.input[0].strip() if element.input else ""
+            if raw and raw != self._saved_text(app, key):
+                return True
+        return False
+
+    @staticmethod
+    def _input_number(element: PageElement, name: str, cast, minimum: float):
+        raw = element.input[0].strip() if element.input else ""
+        if raw == "":
+            return None
+        try:
+            value = cast(raw)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{name} must be a number") from exc
+        if value < minimum:
+            raise ValueError(f"{name} must be at least {minimum}")
+        return value
 
     def _handle_storage_save(self, app: "App") -> None:
-        value = self.elements[self.STORAGE_OPTION_INDEX].selected_option == "On"
+        provider = self.elements[self.STORAGE_OPTION_INDEX].selected_option == "On"
         try:
-            update_node_settings(app.data_dir, {"is_storage_provider": value})
+            values = {"is_storage_provider": provider}
+            target = self._input_number(
+                self.elements[self.STORAGE_TARGET_INDEX],
+                "Target Return",
+                float,
+                0,
+            )
+            if target is not None:
+                if target <= 0:
+                    raise ValueError("Target Return must be greater than zero")
+                values["storage_target_return"] = target
+            for index, key, name in (
+                (
+                    self.STORAGE_POLL_INDEX,
+                    "storage_claim_poll_seconds",
+                    "Claim Poll",
+                ),
+                (
+                    self.STORAGE_RUNWAY_INDEX,
+                    "storage_loan_runway_blocks",
+                    "Loan Runway",
+                ),
+                (
+                    self.STORAGE_HORIZON_INDEX,
+                    "storage_loan_close_horizon_blocks",
+                    "Close Horizon",
+                ),
+            ):
+                minimum = 0 if key == "storage_loan_close_horizon_blocks" else 1
+                value = self._input_number(
+                    self.elements[index], name, int, minimum
+                )
+                if value is not None:
+                    values[key] = value
+            values["storage_loan_autopay"] = (
+                self.elements[self.STORAGE_AUTOPAY_INDEX].selected_option == "On"
+            )
+            update_node_settings(app.data_dir, values)
         except (OSError, ValueError, AttributeError, TypeError) as exc:
             app.flash(f"Failed to update settings: {exc}", "error")
             return
 
-        app.configs["node"]["is_storage_provider"] = value
+        app.configs["node"].update(values)
         app.flash("Storage settings saved. Restart the CLI to apply.", "success")
         self.elements = []
         self.index = self.STORAGE_OPTION_INDEX
