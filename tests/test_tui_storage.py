@@ -279,6 +279,14 @@ class StoragePageProfitabilityTests(unittest.TestCase):
             format_astre_amount(65_432_100), self.row(text, "Buyout Price")
         )
 
+    def test_float_day_totals_from_release_0_66_6_still_render(self):
+        node = self.make_node()
+        node.storage_profitability["income_day"] = 123_456_789.5
+        text = self.text(node)
+        self.assertIn(
+            format_astre_amount(123_456_789), self.row(text, "Income / Day")
+        )
+
     def test_zero_balance_degrades(self):
         node = self.make_node(balance=0)
         text = self.text(node)

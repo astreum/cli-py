@@ -231,7 +231,9 @@ class StoragePage(BasePage):
             return fmt(value)
 
         def astre(key):
-            return measured(key, format_astre_amount)
+            # Release 0.66.6 published float day totals; accept both int and
+            # float snapshot values until the next library release.
+            return measured(key, lambda value: format_astre_amount(int(value)))
 
         balance = snapshot.get("balance", 0) if snapshot is not None else 0
         if snapshot is None:
@@ -309,7 +311,7 @@ class StoragePage(BasePage):
                         "worst_runway", lambda value: f"{int(value)} blocks"
                     ),
                 ),
-                ("Next Top-up", measured("next_topup", format_astre_amount)),
+                ("Next Top-up", measured("next_topup", lambda value: format_astre_amount(int(value)))),
                 ("Close Monitor", close_text),
                 ("Quote Trend", trend),
             ]
