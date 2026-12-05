@@ -16,6 +16,8 @@ def _statistics(**overrides):
         total_loan_count=9,
         total_loaned=10,
         total_written_off=11,
+        weighted_fees=0,
+        weighted_balance=1,
     )
     values.update(overrides)
     return BlockStatistics(**values)
@@ -70,9 +72,9 @@ class TestSerializeBlock(unittest.TestCase):
     def test_the_statistics_are_none_without_a_value(self):
         self.assertIsNone(_serialize_block(_block())["statistics"])
 
-    def test_the_rate_is_the_fee_total_over_the_cumulative_balance(self):
+    def test_the_rate_is_the_weighted_fee_total_over_the_weighted_balance(self):
         parent = SimpleNamespace(
-            statistics=_statistics(total_fees=101, cumulative_total_balance=100)
+            statistics=_statistics(weighted_fees=101, weighted_balance=100)
         )
         data = _serialize_block(_block(previous_block=parent))
         self.assertEqual(data["astreum_rate"], 101 / 100)

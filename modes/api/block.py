@@ -19,6 +19,12 @@ def _serialize_block(block, node=None) -> dict:
         astreum_rate = calculate_discount_rate(block, node)
     except (ValueError, ZeroDivisionError):
         astreum_rate = None
+    if astreum_rate == 0.0 and (
+        block.previous_block is None
+        or block.previous_block.statistics is None
+        or block.previous_block.statistics.weighted_balance <= 0
+    ):
+        astreum_rate = None
 
     return {
         "id": hex_encode(block.expr_id),

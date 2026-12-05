@@ -1,5 +1,6 @@
 import sys
 import unittest
+from fractions import Fraction
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -144,6 +145,14 @@ class StoragePageIndexTests(unittest.TestCase):
         self.assertTrue(self.row(text, "Startup Announce").rstrip().endswith("Done"))
         self.assertTrue(self.row(text, "New Records Queued").rstrip().endswith("1"))
 
+    def test_latest_block_height_survives_a_block_reload(self):
+        page = StoragePage()
+        page.load_elements(app=self.app)
+        self.app.node.latest_block = None
+        page.load_elements(app=self.app)
+        text = "\n".join(line for element in page.elements for line in element.render())
+        self.assertTrue(self.row(text, "Latest Block").rstrip().endswith("#12157"))
+
     def test_index_section_comes_after_claim_worker(self):
         page, _ = page_text(self.app)
         headers = [element.label for element in page.elements if element.header]
@@ -185,14 +194,31 @@ class StoragePageProfitabilityTests(unittest.TestCase):
             "lanes_at_risk": 3,
             "lane_losses": 2,
             "avg_lane_lifetime": 500,
+            "avg_lane_lifetime_seconds": 27_500,
             "balance": balance,
             "growth": 0.1714,
             "target_return": 0.0261,
             "verdict": "hitting" if balance else "no balance yet",
-            "bytes_needed": 261,
+            "target_gap": 261,
             "principal": 1460,
             "arrears": 10,
             "buyout": 1_460_000,
+            "target_runway": 5,
+            "worst_runway": 3,
+            "loan_rows": [
+                {
+                    "loan_id": b"\x11" * 32,
+                    "principal": 1460,
+                    "payment_per_block": 1,
+                    "paid_until_block": 29_040,
+                    "premium": 0,
+                    "runway": 5,
+                    "close_price": 1000,
+                    "close_break_even": Fraction(1000, 1),
+                    "expected_life": 500,
+                    "close": True,
+                }
+            ],
             "proofs_budget": 1000,
         }
         node.storage_claim_bytes_per_claim = 300
@@ -202,8 +228,6 @@ class StoragePageProfitabilityTests(unittest.TestCase):
         node.config.storage_target_return = 0.0261
         node.config.storage_claim_poll_seconds = 2
         node.config.storage_loan_autopay = False
-        node.config.storage_loan_runway_blocks = None
-        node.config.storage_loan_close_horizon_blocks = 0
         return node
 
     def text(self, node):
@@ -213,21 +237,18 @@ class StoragePageProfitabilityTests(unittest.TestCase):
     def row(self, text, label):
         return next(line for line in text.splitlines() if line.strip().startswith(label))
 
-    def test_three_sections_render_every_row(self):
-        from fractions import Fraction
-        from unittest.mock import patch
-
+    def test_sections_render_every_row(self):
         node = self.make_node()
-        with patch(
-            "modes.tui.pages.storage.calculate_quote_rate",
-            return_value=Fraction(596, 10_000_000),
+        text = self.text(node)
+        for header in (
+            "PROFITABILITY (CONFIG)",
+            "PROFITABILITY (CURRENT)",
+            "LOAN AUTOMATION",
+            "LOAN BOOK",
         ):
-            text = self.text(node)
-        for header in ("PROFITABILITY (CONFIG)", "PROFITABILITY (CURRENT)", "LOAN AUTOMATION"):
             self.assertIn(header, text)
         for label in (
             "Target Return",
-            "Chain Rate",
             "Profit Floor",
             "Cost / Claim",
             "Proofs / Claim",
@@ -243,21 +264,35 @@ class StoragePageProfitabilityTests(unittest.TestCase):
             "Lanes At Risk",
             "Lane Losses",
             "Avg Lane Lifetime",
+            "Avg Lane Lifetime (s)",
             "Account Balance",
             "Balance Growth",
             "Verdict",
-            "Bytes Needed",
+            "Target Gap",
             "Loan Principal",
             "Arrears",
             "Buyout Price",
             "Autopay",
             "Runway Target",
             "Worst Runway",
-            "Next Top-up",
-            "Close Monitor",
-            "Quote Trend",
         ):
             self.assertIn(label, text)
+
+    def test_loan_book_renders_close_data(self):
+        node = self.make_node()
+        text = self.text(node)
+        line = self.row(text, "11111111:")
+        self.assertIn("principal", line)
+        self.assertIn("payment", line)
+        self.assertIn("break-even 1000.0 blocks", line)
+        self.assertIn("life 500 blocks", line)
+        self.assertIn("close yes", line)
+
+    def test_no_open_loans(self):
+        node = self.make_node()
+        node.storage_profitability["loan_rows"] = []
+        text = self.text(node)
+        self.assertIn("No open loans.", text)
 
     def test_target_shows_per_day_and_per_year(self):
         node = self.make_node()

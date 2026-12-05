@@ -3,7 +3,6 @@ from __future__ import annotations
 from typing import Any, List, Optional, Tuple
 
 from astreum import format_astre_amount
-from astreum.consensus.block.rate import calculate_quote_rate
 from astreum.storage.workers.claim_schedule import claim_cost, profit_floor
 
 from ..base import BasePage
@@ -47,6 +46,7 @@ class _TextElement(PageElement):
 class StoragePage(BasePage):
     def __init__(self) -> None:
         super().__init__(title="Storage", elements=[])
+        self._last_height: Optional[int] = None
 
     def load_elements(self, app: "App", *args, **kwargs):
         node = app.node
@@ -69,6 +69,7 @@ class StoragePage(BasePage):
             *self._section(
                 "LOAN AUTOMATION", self._loan_automation(node, config)
             ),
+            *self._section("LOAN BOOK", self._loan_book(node)),
         ]
 
     @staticmethod
@@ -117,10 +118,12 @@ class StoragePage(BasePage):
             ]
         )
 
-    @staticmethod
-    def _index(node) -> str:
+    def _index(self, node) -> str:
         block = getattr(node, "latest_block", None)
         height = getattr(block, "height", None)
+        if height is not None:
+            self._last_height = height
+        shown_height = height if height is not None else self._last_height
         announce = getattr(node, "startup_announce", None)
         if not getattr(node, "is_storage_provider", False):
             announce_text = "Off"
@@ -133,7 +136,7 @@ class StoragePage(BasePage):
         queued = getattr(node, "new_record_ids", None)
         return _rows(
             [
-                ("Latest Block", f"#{height}" if height is not None else "Not loaded"),
+                ("Latest Block", f"#{shown_height}" if shown_height is not None else "Not loaded"),
                 ("Peers", len(getattr(node, "peers", None) or ())),
                 ("Index Entries", len(getattr(node, "storage_index", None) or ())),
                 ("Known Providers", len(getattr(node, "storage_providers", None) or ())),
@@ -183,9 +186,6 @@ class StoragePage(BasePage):
             per_year = ((1 + target / 100) ** 365 - 1) * 100
             target_text = f"{target:.4f} %/day ({per_year:.2f} %/yr)"
 
-        quote = _quote(node)
-        rate_text = PLACEHOLDER if quote is None else f"{float(quote):.4e} /block"
-
         if snapshot is None:
             floor_text = PLACEHOLDER
         else:
@@ -210,7 +210,6 @@ class StoragePage(BasePage):
         return _rows(
             [
                 ("Target Return", target_text),
-                ("Chain Rate", rate_text),
                 ("Profit Floor", floor_text),
                 ("Cost / Claim", cost_text),
                 ("Proofs / Claim", proofs_text),
@@ -262,6 +261,13 @@ class StoragePage(BasePage):
                         lambda value: f"{value} blocks" if value else PLACEHOLDER,
                     ),
                 ),
+                (
+                    "Avg Lane Lifetime (s)",
+                    measured(
+                        "avg_lane_lifetime_seconds",
+                        lambda value: f"{value} s" if value else PLACEHOLDER,
+                    ),
+                ),
                 ("Account Balance", astre("balance")),
                 ("Balance Growth", growth_text),
                 (
@@ -269,7 +275,7 @@ class StoragePage(BasePage):
                     measured("target_return", lambda value: f"{value:.4f} %/day"),
                 ),
                 ("Verdict", measured("verdict")),
-                ("Bytes Needed", measured("bytes_needed", format_bytes)),
+                ("Target Gap", astre("target_gap")),
                 ("Loan Principal", astre("principal")),
                 ("Arrears", astre("arrears")),
                 ("Buyout Price", astre("buyout")),
@@ -280,10 +286,6 @@ class StoragePage(BasePage):
     def _loan_automation(node, config) -> str:
         snapshot = getattr(node, "storage_profitability", None)
         autopay = "On" if getattr(config, "storage_loan_autopay", False) else "Off"
-        runway = getattr(config, "storage_loan_runway_blocks", None)
-        runway_text = (
-            "One measured day" if runway is None else f"{runway} blocks"
-        )
 
         def measured(key, fmt=lambda value: str(value)):
             if snapshot is None:
@@ -291,58 +293,68 @@ class StoragePage(BasePage):
             value = snapshot.get(key)
             return PLACEHOLDER if value is None else fmt(value)
 
-        close = snapshot.get("close_rational") if snapshot is not None else None
-        if close is None:
-            close_text = PLACEHOLDER
-        else:
-            close_text = "rational" if close else "never"
-
-        trend = snapshot.get("quote_trend") if snapshot is not None else None
-        if trend is None:
-            trend = _quote_trend(node)
-
         return _rows(
             [
                 ("Autopay", autopay),
-                ("Runway Target", runway_text),
+                (
+                    "Runway Target",
+                    measured(
+                        "target_runway", lambda value: f"{int(value)} blocks"
+                    ),
+                ),
                 (
                     "Worst Runway",
                     measured(
                         "worst_runway", lambda value: f"{int(value)} blocks"
                     ),
                 ),
-                ("Next Top-up", measured("next_topup", lambda value: format_astre_amount(int(value)))),
-                ("Close Monitor", close_text),
-                ("Quote Trend", trend),
             ]
         )
 
+    @staticmethod
+    def _loan_book(node) -> str:
+        snapshot = getattr(node, "storage_profitability", None)
+        rows = snapshot.get("loan_rows") if snapshot is not None else None
+        if not rows:
+            return "No open loans."
 
-def _quote(node):
-    head = getattr(node, "latest_block", None)
-    if head is None:
-        return None
-    try:
-        quote = calculate_quote_rate(head)
-    except Exception:
-        return None
-    if not quote or quote <= 0:
-        return None
-    return quote
-
-
-def _quote_trend(node) -> str:
-    quote = _quote(node)
-    head = getattr(node, "latest_block", None)
-    if quote is None or head is None or not getattr(head, "height", 0):
-        return PLACEHOLDER
-    structural = 1.73 / head.height
-    value = float(quote)
-    ratio = value / structural if structural else 0
-    if ratio > 1.05:
-        verdict = "above path"
-    elif ratio < 0.95:
-        verdict = "below path"
-    else:
-        verdict = "on path"
-    return f"{value:.4e} /block ({verdict}; path {structural:.4e})"
+        lines: List[str] = []
+        for row in rows:
+            loan_id = row.get("loan_id")
+            if isinstance(loan_id, (bytes, bytearray)):
+                label = bytes(loan_id).hex()[:8]
+            else:
+                label = str(loan_id)
+            price = row.get("close_price")
+            break_even = row.get("close_break_even")
+            lifetime = row.get("expected_life")
+            parts = [
+                f"principal {format_astre_amount(int(row.get('principal', 0)))}",
+                (
+                    "payment "
+                    f"{format_astre_amount(int(row.get('payment_per_block', 0)))}"
+                    "/block"
+                ),
+                f"runway {int(row.get('runway', 0))} blocks",
+                "price "
+                + (
+                    "unknown"
+                    if price is None
+                    else format_astre_amount(int(price))
+                ),
+                "break-even "
+                + (
+                    "unknown"
+                    if break_even is None
+                    else f"{float(break_even):.1f} blocks"
+                ),
+                "life "
+                + (
+                    "unknown"
+                    if lifetime is None
+                    else f"{int(lifetime)} blocks"
+                ),
+                "close " + ("yes" if row.get("close") else "no"),
+            ]
+            lines.append(f"{label}: " + "; ".join(parts))
+        return "\n".join(lines)

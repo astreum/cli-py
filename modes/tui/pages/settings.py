@@ -15,10 +15,8 @@ class SettingsPage(BasePage):
     STORAGE_OPTION_INDEX = 5
     STORAGE_TARGET_INDEX = 6
     STORAGE_POLL_INDEX = 7
-    STORAGE_RUNWAY_INDEX = 8
-    STORAGE_HORIZON_INDEX = 9
-    STORAGE_AUTOPAY_INDEX = 10
-    STORAGE_SAVE_INDEX = 11
+    STORAGE_AUTOPAY_INDEX = 8
+    STORAGE_SAVE_INDEX = 9
 
     def __init__(self) -> None:
         super().__init__(title="Settings")
@@ -44,14 +42,6 @@ class SettingsPage(BasePage):
                 PageElement(
                     label="Claim Poll (s)",
                     input=[self._saved_text(app, "storage_claim_poll_seconds")],
-                ),
-                PageElement(
-                    label="Loan Runway (blocks)",
-                    input=[self._saved_text(app, "storage_loan_runway_blocks")],
-                ),
-                PageElement(
-                    label="Close Horizon (blocks, 0 = measured)",
-                    input=[self._saved_text(app, "storage_loan_close_horizon_blocks")],
                 ),
                 PageElement(
                     label="Autopay",
@@ -86,8 +76,6 @@ class SettingsPage(BasePage):
         for index, key in (
             (self.STORAGE_TARGET_INDEX, "storage_target_return"),
             (self.STORAGE_POLL_INDEX, "storage_claim_poll_seconds"),
-            (self.STORAGE_RUNWAY_INDEX, "storage_loan_runway_blocks"),
-            (self.STORAGE_HORIZON_INDEX, "storage_loan_close_horizon_blocks"),
         ):
             element = self.elements[index]
             raw = element.input[0].strip() if element.input else ""
@@ -122,29 +110,14 @@ class SettingsPage(BasePage):
                 if target <= 0:
                     raise ValueError("Target Return must be greater than zero")
                 values["storage_target_return"] = target
-            for index, key, name in (
-                (
-                    self.STORAGE_POLL_INDEX,
-                    "storage_claim_poll_seconds",
-                    "Claim Poll",
-                ),
-                (
-                    self.STORAGE_RUNWAY_INDEX,
-                    "storage_loan_runway_blocks",
-                    "Loan Runway",
-                ),
-                (
-                    self.STORAGE_HORIZON_INDEX,
-                    "storage_loan_close_horizon_blocks",
-                    "Close Horizon",
-                ),
-            ):
-                minimum = 0 if key == "storage_loan_close_horizon_blocks" else 1
-                value = self._input_number(
-                    self.elements[index], name, int, minimum
-                )
-                if value is not None:
-                    values[key] = value
+            poll = self._input_number(
+                self.elements[self.STORAGE_POLL_INDEX],
+                "Claim Poll",
+                int,
+                1,
+            )
+            if poll is not None:
+                values["storage_claim_poll_seconds"] = poll
             values["storage_loan_autopay"] = (
                 self.elements[self.STORAGE_AUTOPAY_INDEX].selected_option == "On"
             )

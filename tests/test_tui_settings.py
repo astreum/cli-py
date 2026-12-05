@@ -14,8 +14,6 @@ SAVED_MESSAGE = "Storage settings saved. Restart the CLI to apply."
 OPTION = SettingsPage.STORAGE_OPTION_INDEX
 TARGET = SettingsPage.STORAGE_TARGET_INDEX
 POLL = SettingsPage.STORAGE_POLL_INDEX
-RUNWAY = SettingsPage.STORAGE_RUNWAY_INDEX
-HORIZON = SettingsPage.STORAGE_HORIZON_INDEX
 AUTOPAY = SettingsPage.STORAGE_AUTOPAY_INDEX
 SAVE = SettingsPage.STORAGE_SAVE_INDEX
 
@@ -71,8 +69,6 @@ class SettingsStorageTests(unittest.TestCase):
                 "Long Term Provider",
                 "Target Return (%/day)",
                 "Claim Poll (s)",
-                "Loan Runway (blocks)",
-                "Close Horizon (blocks, 0 = measured)",
                 "Autopay",
                 "Save Storage Settings",
             ],
@@ -169,30 +165,22 @@ class SettingsStorageTests(unittest.TestCase):
             {
                 "storage_target_return": 0.05,
                 "storage_claim_poll_seconds": 3,
-                "storage_loan_runway_blocks": 100,
-                "storage_loan_close_horizon_blocks": 7,
                 "storage_loan_autopay": True,
             }
         )
         self.assertEqual(page.elements[TARGET].input, ["0.05"])
         self.assertEqual(page.elements[POLL].input, ["3"])
-        self.assertEqual(page.elements[RUNWAY].input, ["100"])
-        self.assertEqual(page.elements[HORIZON].input, ["7"])
         self.assertEqual(page.elements[AUTOPAY].selected_option, "On")
 
-    def test_save_writes_all_five_keys(self):
+    def test_save_writes_all_keys(self):
         app, page = self.make()
         page.elements[TARGET].input[0] = "0.07"
         page.elements[POLL].input[0] = "4"
-        page.elements[RUNWAY].input[0] = "200"
-        page.elements[HORIZON].input[0] = "9"
         page.elements[AUTOPAY].cycle_option()
         page._handle_storage_save(app)
         node = json.loads(self.settings_path.read_text(encoding="utf-8"))["node"]
         self.assertEqual(node["storage_target_return"], 0.07)
         self.assertEqual(node["storage_claim_poll_seconds"], 4)
-        self.assertEqual(node["storage_loan_runway_blocks"], 200)
-        self.assertEqual(node["storage_loan_close_horizon_blocks"], 9)
         self.assertIs(node["storage_loan_autopay"], True)
         self.assertEqual(app.flash_message, SAVED_MESSAGE)
 
