@@ -23,6 +23,13 @@ def format_bytes(n: int) -> str:
     return f"{n} B"
 
 
+def format_discount_rate(rate: float) -> str:
+    """Return a per-block settlement rate as a fraction and a percent."""
+    if 0 < rate < 1e-8:
+        return f"{rate:.3e} /block ({rate * 100:.3e} %/block)"
+    return f"{rate:.8f} /block ({rate * 100:.6f} %/block)"
+
+
 def _rows(rows: List[Tuple[str, Any]]) -> str:
     return "\n".join(f"{label:<{LABEL_WIDTH}}{value}" for label, value in rows)
 
@@ -244,6 +251,7 @@ class StoragePage(BasePage):
 
         return _rows(
             [
+                ("Discount Rate", measured("discount_rate", format_discount_rate)),
                 ("Held Records", measured("held_records")),
                 ("Held Bytes", measured("held_bytes", format_bytes)),
                 ("Income / Block", astre("income_block")),

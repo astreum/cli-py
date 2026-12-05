@@ -11,7 +11,11 @@ if str(ROOT) not in sys.path:
 from astreum import format_astre_amount
 
 from modes.tui.pages.menu import MenuPage
-from modes.tui.pages.storage import StoragePage, format_bytes
+from modes.tui.pages.storage import (
+    StoragePage,
+    format_bytes,
+    format_discount_rate,
+)
 from utils.tx_tracker import ClaimStats
 
 
@@ -53,6 +57,18 @@ class FormatBytesTests(unittest.TestCase):
         self.assertEqual(format_bytes(1_500), "1.5 KB")
         self.assertEqual(format_bytes(2_000_000), "2.0 MB")
         self.assertEqual(format_bytes(3_300_000_000), "3.3 GB")
+
+    def test_discount_rate_formats_fraction_and_percent(self):
+        self.assertEqual(
+            format_discount_rate(0.0001),
+            "0.00010000 /block (0.010000 %/block)",
+        )
+
+    def test_tiny_discount_rate_uses_scientific_notation(self):
+        self.assertEqual(
+            format_discount_rate(1e-9),
+            "1.000e-09 /block (1.000e-07 %/block)",
+        )
 
 
 class StoragePageTests(unittest.TestCase):
@@ -197,6 +213,7 @@ class StoragePageProfitabilityTests(unittest.TestCase):
             "avg_lane_lifetime_seconds": 27_500,
             "balance": balance,
             "growth": 0.1714,
+            "discount_rate": 0.0001,
             "target_return": 0.0261,
             "verdict": "hitting" if balance else "no balance yet",
             "target_gap": 261,
@@ -253,6 +270,7 @@ class StoragePageProfitabilityTests(unittest.TestCase):
             "Cost / Claim",
             "Proofs / Claim",
             "Blocks / Day",
+            "Discount Rate",
             "Held Records",
             "Held Bytes",
             "Income / Block",
@@ -327,6 +345,20 @@ class StoragePageProfitabilityTests(unittest.TestCase):
         text = self.text(node)
         self.assertIn("no balance yet", self.row(text, "Balance Growth"))
         self.assertIn("no balance yet", self.row(text, "Verdict"))
+
+    def test_discount_rate_shows_both_views(self):
+        node = self.make_node()
+        text = self.text(node)
+        self.assertIn(
+            "0.00010000 /block (0.010000 %/block)",
+            self.row(text, "Discount Rate"),
+        )
+
+    def test_missing_discount_rate_renders_placeholder(self):
+        node = self.make_node()
+        del node.storage_profitability["discount_rate"]
+        text = self.text(node)
+        self.assertIn("Not measured", self.row(text, "Discount Rate"))
 
     def test_missing_snapshot_renders_placeholders(self):
         node = self.make_node()
