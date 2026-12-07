@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Body
 
 from astreum import Transaction, send_transaction, parse, tokenize
 from astreum.consensus.transaction import TransactionCode
+from astreum.consensus.transaction.auth import verify_transaction
 from astreum.consensus.transaction.from_storage import get_transaction_from_storage
 from astreum.expression import NIL
 
@@ -93,10 +94,14 @@ def submit_transaction(payload: dict = Body(...), node=Depends(require_node)):
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Transaction validation failed: {exc}")
 
-    if not tx.verify_signature():
+    block = node.latest_block
+    if block is None:
+        raise HTTPException(status_code=503, detail="Latest block unavailable")
+    valid, _auth_eval = verify_transaction(node, block, tx)
+    if not valid:
         raise HTTPException(
             status_code=400,
-            detail="Transaction signature does not match its fields",
+            detail="Transaction does not authorize against the sender account",
         )
 
     # 5. Broadcast via core library send_transaction
