@@ -69,7 +69,7 @@ class BlockSearchPage(BasePage):
             "",
             *self._format_statistics(block.statistics),
             "",
-            f"  Validator Key: 0x{short(block.validator_public_key_bytes)}",
+            f"  Validator Address: 0x{short(block.validator_address)}",
             f"  Body Hash:     0x{short(block.body_hash)}",
             f"  Signature:     0x{short(block.signature)}",
             f"  Bloom Hash:    0x{short(block.bloom_hash)}",

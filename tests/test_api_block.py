@@ -35,7 +35,7 @@ def _block(*, previous_block=None, statistics=None):
         accounts_hash=b"\x03" * 32,
         transactions_hash=b"\x04" * 32,
         receipts_hash=b"\x05" * 32,
-        validator_public_key_bytes=b"\x06" * 32,
+        validator_address=b"\x06" * 32,
         nonce=9,
         total_transaction_fee=1,
         total_base_fee=12,

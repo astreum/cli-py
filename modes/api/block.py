@@ -37,7 +37,7 @@ def _serialize_block(block, node=None) -> dict:
         "accounts_hash": hex_encode(block.accounts_hash),
         "transactions_hash": hex_encode(block.transactions_hash),
         "receipts_hash": hex_encode(block.receipts_hash),
-        "validator_public_key_bytes": hex_encode(block.validator_public_key_bytes),
+        "validator_address": hex_encode(block.validator_address),
         "nonce": block.nonce,
         "total_transaction_fee": block.total_transaction_fee,
         "total_base_fee": block.total_base_fee,
