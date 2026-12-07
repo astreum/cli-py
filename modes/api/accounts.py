@@ -12,6 +12,20 @@ from .deps import require_node, hex_encode
 router = APIRouter()
 
 
+def _serialize_account(account) -> dict:
+    """Serialize an account to a JSON-compatible dict."""
+    return {
+        "balance": account.balance,
+        "code_hash": account.code_hash.hex(),
+        "counter": account.counter,
+        "data_hash": account.data_hash.hex(),
+        "channels_hash": account.channels_hash.hex(),
+        "auth_algo": hex_encode(account.auth_algo),
+        "auth_algo_block": hex_encode(account.auth_algo_block),
+        "auth_key": hex_encode(account.auth_key),
+    }
+
+
 @router.get("/block/{block_id}/account/{address}")
 def get_block_account(block_id: str, address: str, node=Depends(require_node)):
     """Return account state as of a specific block."""
@@ -43,10 +57,4 @@ def get_block_account(block_id: str, address: str, node=Depends(require_node)):
     if account is None:
         raise HTTPException(status_code=404, detail="Account not found")
 
-    return {
-        "balance": account.balance,
-        "code_hash": account.code_hash.hex(),
-        "counter": account.counter,
-        "data_hash": account.data_hash.hex(),
-        "channels_hash": account.channels_hash.hex(),
-    }
+    return _serialize_account(account)
