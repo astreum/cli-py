@@ -15,7 +15,7 @@ def _statistics(**overrides):
         total_claims=6,
         total_bond_count=9,
         total_issued=10,
-        total_written_off=11,
+        total_defaulted=11,
         weighted_fees=0,
         weighted_balance=1,
     )

@@ -88,7 +88,7 @@ class BlockSearchPage(BasePage):
             f"  Total Claims:                    {statistics.total_claims}",
             f"  Total Bond Count:                {statistics.total_bond_count}",
             f"  Total Issued:                    {statistics.total_issued}",
-            f"  Total Written Off:               {statistics.total_written_off}",
+            f"  Total Defaulted:               {statistics.total_defaulted}",
         ]
 
     def _do_latest(self, app):
