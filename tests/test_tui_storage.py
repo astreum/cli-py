@@ -217,23 +217,23 @@ class StoragePageProfitabilityTests(unittest.TestCase):
             "target_return": 0.0261,
             "verdict": "hitting" if balance else "no balance yet",
             "target_gap": 261,
-            "principal": 1460,
+            "face_value": 1460,
             "arrears": 10,
-            "buyout": 1_460_000,
+            "bond_price": 1_460_000,
             "target_runway": 5,
             "worst_runway": 3,
-            "loan_rows": [
+            "bond_rows": [
                 {
-                    "loan_id": b"\x11" * 32,
-                    "principal": 1460,
-                    "payment_per_block": 1,
-                    "paid_until_block": 29_040,
+                    "bond_id": b"\x11" * 32,
+                    "face_value": 1460,
+                    "coupon_per_block": 1,
+                    "coupon_paid_until": 29_040,
                     "premium": 0,
                     "runway": 5,
-                    "close_price": 1000,
-                    "close_break_even": Fraction(1000, 1),
+                    "redemption_price": 1000,
+                    "redemption_break_even": Fraction(1000, 1),
                     "expected_life": 500,
-                    "close": True,
+                    "redeem": True,
                 }
             ],
             "proofs_budget": 1000,
@@ -244,7 +244,7 @@ class StoragePageProfitabilityTests(unittest.TestCase):
         node.latest_block = SimpleNamespace(height=29_035)
         node.config.storage_target_return = 0.0261
         node.config.storage_claim_poll_seconds = 2
-        node.config.storage_loan_autopay = False
+        node.config.storage_bond_autopay = False
         return node
 
     def text(self, node):
@@ -260,8 +260,8 @@ class StoragePageProfitabilityTests(unittest.TestCase):
         for header in (
             "PROFITABILITY (CONFIG)",
             "PROFITABILITY (CURRENT)",
-            "LOAN AUTOMATION",
-            "LOAN BOOK",
+            "BOND AUTOMATION",
+            "BOND BOOK",
         ):
             self.assertIn(header, text)
         for label in (
@@ -287,30 +287,30 @@ class StoragePageProfitabilityTests(unittest.TestCase):
             "Balance Growth",
             "Verdict",
             "Target Gap",
-            "Loan Principal",
+            "Face Value",
             "Arrears",
-            "Buyout Price",
+            "Bond Price",
             "Autopay",
             "Runway Target",
             "Worst Runway",
         ):
             self.assertIn(label, text)
 
-    def test_loan_book_renders_close_data(self):
+    def test_bond_book_renders_redeem_data(self):
         node = self.make_node()
         text = self.text(node)
         line = self.row(text, "11111111:")
-        self.assertIn("principal", line)
-        self.assertIn("payment", line)
+        self.assertIn("face value", line)
+        self.assertIn("coupon", line)
         self.assertIn("break-even 1000.0 blocks", line)
         self.assertIn("life 500 blocks", line)
-        self.assertIn("close yes", line)
+        self.assertIn("redeem yes", line)
 
-    def test_no_open_loans(self):
+    def test_no_open_bonds(self):
         node = self.make_node()
-        node.storage_profitability["loan_rows"] = []
+        node.storage_profitability["bond_rows"] = []
         text = self.text(node)
-        self.assertIn("No open loans.", text)
+        self.assertIn("No open bonds.", text)
 
     def test_target_shows_per_day_and_per_year(self):
         node = self.make_node()
@@ -323,13 +323,13 @@ class StoragePageProfitabilityTests(unittest.TestCase):
     def test_astre_rows_use_the_formatter(self):
         node = self.make_node()
         node.storage_profitability["income_day"] = 123_456_789
-        node.storage_profitability["buyout"] = 65_432_100
+        node.storage_profitability["bond_price"] = 65_432_100
         text = self.text(node)
         self.assertIn(
             format_astre_amount(123_456_789), self.row(text, "Income / Day")
         )
         self.assertIn(
-            format_astre_amount(65_432_100), self.row(text, "Buyout Price")
+            format_astre_amount(65_432_100), self.row(text, "Bond Price")
         )
 
     def test_float_day_totals_from_release_0_66_6_still_render(self):

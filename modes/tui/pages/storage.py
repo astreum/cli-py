@@ -24,7 +24,7 @@ def format_bytes(n: int) -> str:
 
 
 def format_discount_rate(rate: float) -> str:
-    """Return a per-block settlement rate as a fraction and a percent."""
+    """Return a per-block discount rate as a fraction and a percent."""
     if 0 < rate < 1e-8:
         return f"{rate:.3e} /block ({rate * 100:.3e} %/block)"
     return f"{rate:.8f} /block ({rate * 100:.6f} %/block)"
@@ -74,9 +74,9 @@ class StoragePage(BasePage):
                 "PROFITABILITY (CURRENT)", self._profit_current(node)
             ),
             *self._section(
-                "LOAN AUTOMATION", self._loan_automation(node, config)
+                "BOND AUTOMATION", self._bond_automation(node, config)
             ),
-            *self._section("LOAN BOOK", self._loan_book(node)),
+            *self._section("BOND BOOK", self._bond_book(node)),
         ]
 
     @staticmethod
@@ -284,16 +284,16 @@ class StoragePage(BasePage):
                 ),
                 ("Verdict", measured("verdict")),
                 ("Target Gap", astre("target_gap")),
-                ("Loan Principal", astre("principal")),
+                ("Face Value", astre("face_value")),
                 ("Arrears", astre("arrears")),
-                ("Buyout Price", astre("buyout")),
+                ("Bond Price", astre("bond_price")),
             ]
         )
 
     @staticmethod
-    def _loan_automation(node, config) -> str:
+    def _bond_automation(node, config) -> str:
         snapshot = getattr(node, "storage_profitability", None)
-        autopay = "On" if getattr(config, "storage_loan_autopay", False) else "Off"
+        autopay = "On" if getattr(config, "storage_bond_autopay", False) else "Off"
 
         def measured(key, fmt=lambda value: str(value)):
             if snapshot is None:
@@ -320,27 +320,27 @@ class StoragePage(BasePage):
         )
 
     @staticmethod
-    def _loan_book(node) -> str:
+    def _bond_book(node) -> str:
         snapshot = getattr(node, "storage_profitability", None)
-        rows = snapshot.get("loan_rows") if snapshot is not None else None
+        rows = snapshot.get("bond_rows") if snapshot is not None else None
         if not rows:
-            return "No open loans."
+            return "No open bonds."
 
         lines: List[str] = []
         for row in rows:
-            loan_id = row.get("loan_id")
-            if isinstance(loan_id, (bytes, bytearray)):
-                label = bytes(loan_id).hex()[:8]
+            bond_id = row.get("bond_id")
+            if isinstance(bond_id, (bytes, bytearray)):
+                label = bytes(bond_id).hex()[:8]
             else:
-                label = str(loan_id)
-            price = row.get("close_price")
-            break_even = row.get("close_break_even")
+                label = str(bond_id)
+            price = row.get("redemption_price")
+            break_even = row.get("redemption_break_even")
             lifetime = row.get("expected_life")
             parts = [
-                f"principal {format_astre_amount(int(row.get('principal', 0)))}",
+                f"face value {format_astre_amount(int(row.get('face_value', 0)))}",
                 (
-                    "payment "
-                    f"{format_astre_amount(int(row.get('payment_per_block', 0)))}"
+                    "coupon "
+                    f"{format_astre_amount(int(row.get('coupon_per_block', 0)))}"
                     "/block"
                 ),
                 f"runway {int(row.get('runway', 0))} blocks",
@@ -362,7 +362,7 @@ class StoragePage(BasePage):
                     if lifetime is None
                     else f"{int(lifetime)} blocks"
                 ),
-                "close " + ("yes" if row.get("close") else "no"),
+                "redeem " + ("yes" if row.get("redeem") else "no"),
             ]
             lines.append(f"{label}: " + "; ".join(parts))
         return "\n".join(lines)

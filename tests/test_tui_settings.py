@@ -119,7 +119,7 @@ class SettingsStorageTests(unittest.TestCase):
                 "node": {
                     "x": 2,
                     "is_storage_provider": True,
-                    "storage_loan_autopay": False,
+                    "storage_bond_autopay": False,
                 },
             },
         )
@@ -135,7 +135,7 @@ class SettingsStorageTests(unittest.TestCase):
             {
                 "node": {
                     "is_storage_provider": True,
-                    "storage_loan_autopay": False,
+                    "storage_bond_autopay": False,
                 }
             },
         )
@@ -165,7 +165,7 @@ class SettingsStorageTests(unittest.TestCase):
             {
                 "storage_target_return": 0.05,
                 "storage_claim_poll_seconds": 3,
-                "storage_loan_autopay": True,
+                "storage_bond_autopay": True,
             }
         )
         self.assertEqual(page.elements[TARGET].input, ["0.05"])
@@ -181,7 +181,7 @@ class SettingsStorageTests(unittest.TestCase):
         node = json.loads(self.settings_path.read_text(encoding="utf-8"))["node"]
         self.assertEqual(node["storage_target_return"], 0.07)
         self.assertEqual(node["storage_claim_poll_seconds"], 4)
-        self.assertIs(node["storage_loan_autopay"], True)
+        self.assertIs(node["storage_bond_autopay"], True)
         self.assertEqual(app.flash_message, SAVED_MESSAGE)
 
     def test_empty_inputs_keep_the_saved_value(self):

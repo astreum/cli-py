@@ -59,7 +59,7 @@ class SettingsPage(BasePage):
         return app.configs["node"].get("is_storage_provider") is True
 
     def _saved_autopay(self, app: "App") -> bool:
-        return app.configs["node"].get("storage_loan_autopay") is True
+        return app.configs["node"].get("storage_bond_autopay") is True
 
     def _saved_text(self, app: "App", key: str) -> str:
         value = app.configs["node"].get(key)
@@ -118,7 +118,7 @@ class SettingsPage(BasePage):
             )
             if poll is not None:
                 values["storage_claim_poll_seconds"] = poll
-            values["storage_loan_autopay"] = (
+            values["storage_bond_autopay"] = (
                 self.elements[self.STORAGE_AUTOPAY_INDEX].selected_option == "On"
             )
             update_node_settings(app.data_dir, values)
