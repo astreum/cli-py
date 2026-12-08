@@ -25,7 +25,7 @@ class TestSerializeAccount(unittest.TestCase):
 
         self.assertEqual(data["auth_algo"], "00" * 32)
         self.assertIsNone(data["auth_algo_block"])
-        self.assertEqual(data["auth_key"], "")
+        self.assertIsNone(data["auth_key"])
 
     def test_the_old_fields_stay(self):
         data = _serialize_account(create_account(balance=7, counter=3))
