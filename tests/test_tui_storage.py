@@ -233,6 +233,8 @@ class StoragePageProfitabilityTests(unittest.TestCase):
                     "redemption_price": 1000,
                     "redemption_break_even": Fraction(1000, 1),
                     "expected_life": 500,
+                    "redeem_cost": 50_000_000,
+                    "net_gain": 499_000,
                     "redeem": True,
                 }
             ],
@@ -304,7 +306,7 @@ class StoragePageProfitabilityTests(unittest.TestCase):
         self.assertIn("coupon", line)
         self.assertIn("break-even 1000.0 blocks", line)
         self.assertIn("life 500 blocks", line)
-        self.assertIn("redeem yes", line)
+        self.assertIn("redeem yes (cost 50 MA)", line)
 
     def test_no_open_bonds(self):
         node = self.make_node()

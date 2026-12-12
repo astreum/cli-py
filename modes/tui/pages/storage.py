@@ -336,6 +336,10 @@ class StoragePage(BasePage):
             price = row.get("redemption_price")
             break_even = row.get("redemption_break_even")
             lifetime = row.get("expected_life")
+            redeem_cost = row.get("redeem_cost")
+            redeem = "yes" if row.get("redeem") else "no"
+            if redeem_cost is not None:
+                redeem += f" (cost {format_astre_amount(int(redeem_cost))})"
             parts = [
                 f"face value {format_astre_amount(int(row.get('face_value', 0)))}",
                 (
@@ -362,7 +366,7 @@ class StoragePage(BasePage):
                     if lifetime is None
                     else f"{int(lifetime)} blocks"
                 ),
-                "redeem " + ("yes" if row.get("redeem") else "no"),
+                "redeem " + redeem,
             ]
             lines.append(f"{label}: " + "; ".join(parts))
         return "\n".join(lines)
