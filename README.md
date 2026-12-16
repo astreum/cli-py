@@ -59,10 +59,11 @@ Settings persist to `settings.json` in the app data directory when saved from th
 python main.py --tui
 ```
 
-The Settings page has two sections:
+The Settings page has three sections:
 
 - **VALIDATION**: save or delete the validator key from an account stored under `accounts/`.
 - **STORAGE**: the Long Term Provider toggle. Press Enter to switch it between Off and On. "Save Storage Settings" can be selected only after the toggle differs from the saved value. It writes `node.is_storage_provider` to `settings.json`. Restart the CLI to apply it.
+- **MACHINE**: the Auto Compilation toggle for the compiled expression evaluator. "Save Machine Settings" can be selected only after the toggle differs from the saved value. It writes `node.machine_auto_compilation` to `settings.json` (default off). Restart the CLI to apply it.
 
 ### Evaluation mode
 Evaluate a postfix expression:
@@ -104,6 +105,11 @@ python main.py --headless --node-log-level DEBUG
 Disable the default seed:
 ```bash
 python main.py --headless --node-default-seed none
+```
+
+Enable the compiled expression evaluator for this run:
+```bash
+python main.py --headless --node-machine-auto-compilation true
 ```
 
 ### Console mode

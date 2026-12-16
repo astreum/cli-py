@@ -17,6 +17,8 @@ class SettingsPage(BasePage):
     STORAGE_POLL_INDEX = 7
     STORAGE_AUTOPAY_INDEX = 8
     STORAGE_SAVE_INDEX = 9
+    MACHINE_OPTION_INDEX = 11
+    MACHINE_SAVE_INDEX = 12
 
     def __init__(self) -> None:
         super().__init__(title="Settings")
@@ -53,6 +55,17 @@ class SettingsPage(BasePage):
                     action=self._handle_storage_save,
                     enabled=lambda: self._storage_dirty(app),
                 ),
+                PageElement(label="MACHINE", header=True),
+                PageElement(
+                    label="Auto Compilation",
+                    options=["Off", "On"],
+                    selected=1 if self._saved_auto_compilation(app) else 0,
+                ),
+                PageElement(
+                    label="Save Machine Settings",
+                    action=self._handle_machine_save,
+                    enabled=lambda: self._machine_dirty(app),
+                ),
             ]
 
     def _saved_storage_provider(self, app: "App") -> bool:
@@ -82,6 +95,15 @@ class SettingsPage(BasePage):
             if raw and raw != self._saved_text(app, key):
                 return True
         return False
+
+    def _saved_auto_compilation(self, app: "App") -> bool:
+        return app.configs["node"].get("machine_auto_compilation") is True
+
+    def _machine_dirty(self, app: "App") -> bool:
+        selected = (
+            self.elements[self.MACHINE_OPTION_INDEX].selected_option == "On"
+        )
+        return selected != self._saved_auto_compilation(app)
 
     @staticmethod
     def _input_number(element: PageElement, name: str, cast, minimum: float):
@@ -130,6 +152,24 @@ class SettingsPage(BasePage):
         app.flash("Storage settings saved. Restart the CLI to apply.", "success")
         self.elements = []
         self.index = self.STORAGE_OPTION_INDEX
+
+    def _handle_machine_save(self, app: "App") -> None:
+        values = {
+            "machine_auto_compilation": (
+                self.elements[self.MACHINE_OPTION_INDEX].selected_option
+                == "On"
+            )
+        }
+        try:
+            update_node_settings(app.data_dir, values)
+        except (OSError, ValueError, AttributeError, TypeError) as exc:
+            app.flash(f"Failed to update settings: {exc}", "error")
+            return
+
+        app.configs["node"].update(values)
+        app.flash("Machine settings saved. Restart the CLI to apply.", "success")
+        self.elements = []
+        self.index = self.MACHINE_OPTION_INDEX
 
     def _default_account_from_config(self, app: "App") -> str:
         private_key, _ = load_validator_private_key(app.configs)

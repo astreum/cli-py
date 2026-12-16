@@ -47,6 +47,10 @@ class BuildNodeConfigSentLogTests(unittest.TestCase):
         _, node_config = self.build({"log_level": "DEBUG"})
         self.assertEqual(node_config["log_level"], "DEBUG")
 
+    def test_passes_machine_auto_compilation(self):
+        _, node_config = self.build({"machine_auto_compilation": True})
+        self.assertIs(node_config["machine_auto_compilation"], True)
+
 
 if __name__ == "__main__":
     unittest.main()

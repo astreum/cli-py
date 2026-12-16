@@ -11,11 +11,14 @@ if str(ROOT) not in sys.path:
 from modes.tui.pages.settings import SettingsPage
 
 SAVED_MESSAGE = "Storage settings saved. Restart the CLI to apply."
+MACHINE_SAVED_MESSAGE = "Machine settings saved. Restart the CLI to apply."
 OPTION = SettingsPage.STORAGE_OPTION_INDEX
 TARGET = SettingsPage.STORAGE_TARGET_INDEX
 POLL = SettingsPage.STORAGE_POLL_INDEX
 AUTOPAY = SettingsPage.STORAGE_AUTOPAY_INDEX
 SAVE = SettingsPage.STORAGE_SAVE_INDEX
+MACHINE_OPTION = SettingsPage.MACHINE_OPTION_INDEX
+MACHINE_SAVE = SettingsPage.MACHINE_SAVE_INDEX
 
 
 class FakeApp:
@@ -71,10 +74,14 @@ class SettingsStorageTests(unittest.TestCase):
                 "Claim Poll (s)",
                 "Autopay",
                 "Save Storage Settings",
+                "MACHINE",
+                "Auto Compilation",
+                "Save Machine Settings",
             ],
         )
         self.assertTrue(page.elements[0].header)
         self.assertTrue(page.elements[4].header)
+        self.assertTrue(page.elements[10].header)
 
     def test_option_starts_from_config(self):
         _, page = self.make({"is_storage_provider": True})
@@ -216,6 +223,68 @@ class SettingsStorageTests(unittest.TestCase):
         page._handle_storage_save(app)
         self.assertEqual(app.flash_level, "error")
         self.assertFalse(self.settings_path.exists())
+
+
+class SettingsMachineTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.data_dir = Path(self._tmp.name)
+        self.settings_path = self.data_dir / "settings.json"
+
+    def make(self, node_config=None):
+        app = FakeApp(self.data_dir, {"cli": {}, "node": dict(node_config or {})})
+        page = SettingsPage()
+        page.load_elements(app=app)
+        return app, page
+
+    def test_option_starts_from_config(self):
+        _, page = self.make({"machine_auto_compilation": True})
+        self.assertEqual(page.elements[MACHINE_OPTION].selected_option, "On")
+        _, page = self.make()
+        self.assertEqual(page.elements[MACHINE_OPTION].selected_option, "Off")
+
+    def test_save_button_disabled_until_changed(self):
+        _, page = self.make()
+        self.assertFalse(page.elements[MACHINE_SAVE].selectable)
+        page.elements[MACHINE_OPTION].cycle_option()
+        self.assertTrue(page.elements[MACHINE_SAVE].selectable)
+        page.elements[MACHINE_OPTION].cycle_option()
+        self.assertFalse(page.elements[MACHINE_SAVE].selectable)
+
+    def test_save_writes_the_key_and_keeps_other_settings(self):
+        self.settings_path.write_text(
+            json.dumps({"cli": {"api_port": 1}, "node": {"x": 2}}), encoding="utf-8"
+        )
+        app, page = self.make()
+        page.elements[MACHINE_OPTION].cycle_option()
+        page._handle_machine_save(app)
+        self.assertEqual(
+            json.loads(self.settings_path.read_text(encoding="utf-8")),
+            {"cli": {"api_port": 1}, "node": {"x": 2, "machine_auto_compilation": True}},
+        )
+        self.assertIs(app.configs["node"]["machine_auto_compilation"], True)
+        self.assertEqual(app.flash_message, MACHINE_SAVED_MESSAGE)
+        self.assertEqual(app.flash_level, "success")
+
+    def test_save_failure_flashes_error_and_keeps_config(self):
+        self.settings_path.write_text("{not json", encoding="utf-8")
+        app, page = self.make()
+        page.elements[MACHINE_OPTION].cycle_option()
+        page._handle_machine_save(app)
+        self.assertEqual(app.flash_level, "error")
+        self.assertEqual(self.settings_path.read_text(encoding="utf-8"), "{not json")
+        self.assertNotIn("machine_auto_compilation", app.configs["node"])
+
+    def test_focus_lands_on_option_after_save(self):
+        app, page = self.make()
+        page.elements[MACHINE_OPTION].cycle_option()
+        page.index = MACHINE_SAVE
+        page._handle_machine_save(app)
+        page.load_elements(app=app)
+        page.ensure_focus()
+        self.assertEqual(page.index, MACHINE_OPTION)
+        self.assertEqual(page.elements[MACHINE_OPTION].selected_option, "On")
 
 
 if __name__ == "__main__":
