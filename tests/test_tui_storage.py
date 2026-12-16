@@ -74,7 +74,13 @@ class FormatBytesTests(unittest.TestCase):
 class StoragePageTests(unittest.TestCase):
     def setUp(self):
         self.stats = ClaimStats(
-            sent=10, succeeded=6, failed=1, not_included=2, earned=1000, fees=100
+            sent=10,
+            succeeded=6,
+            failed=1,
+            not_included=2,
+            earned=1000,
+            fees=100,
+            check_window=64,
         )
         self.app = SimpleNamespace(node=provider_node(), tx_tracker=FakeTracker(self.stats))
 
@@ -97,11 +103,29 @@ class StoragePageTests(unittest.TestCase):
         self.assertTrue(self.row(text, "Succeeded").rstrip().endswith("6"))
         self.assertTrue(self.row(text, "Failed").rstrip().endswith("1"))
         self.assertTrue(self.row(text, "Not Included").rstrip().endswith("2"))
+        self.assertTrue(self.row(text, "Stale").rstrip().endswith("0"))
         self.assertTrue(self.row(text, "Waiting for Check").rstrip().endswith("1"))
         self.assertIn(format_astre_amount(1000), self.row(text, "Earned"))
         self.assertIn(format_astre_amount(100), self.row(text, "Fees Paid"))
         self.assertTrue(self.row(text, "Net").rstrip().endswith(format_astre_amount(900)))
         self.assertIn("Checks run 64 blocks after a claim is sent.", text)
+
+    def test_page_shows_next_check_height(self):
+        self.app.tx_tracker = FakeTracker(
+            ClaimStats(sent=1, next_check_height=69065)
+        )
+        _, text = page_text(self.app)
+        self.assertTrue(self.row(text, "Next Check").rstrip().endswith("#69065"))
+
+    def test_page_shows_stale_and_waiting_excludes_stale(self):
+        self.app.tx_tracker = FakeTracker(
+            ClaimStats(sent=10, succeeded=6, failed=1, not_included=2, stale=1)
+        )
+        _, text = page_text(self.app)
+        self.assertTrue(self.row(text, "Stale").rstrip().endswith("1"))
+        self.assertTrue(self.row(text, "Waiting for Check").rstrip().endswith("0"))
+        self.assertLess(text.index("Not Included"), text.index("Stale"))
+        self.assertLess(text.index("Stale"), text.index("Waiting for Check"))
 
     def test_negative_net_has_minus(self):
         self.app.tx_tracker = FakeTracker(ClaimStats(sent=1, failed=1, fees=1500))

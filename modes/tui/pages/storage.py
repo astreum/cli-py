@@ -66,7 +66,7 @@ class StoragePage(BasePage):
             *self._section("CLAIM WORKER", self._worker(node)),
             *self._section("INDEX", self._index(node)),
             *self._section("CLAIMS", self._claims(stats)),
-            *self._section("EARNINGS", self._earnings(stats, config)),
+            *self._section("EARNINGS", self._earnings(stats)),
             *self._section(
                 "PROFITABILITY (CONFIG)", self._profit_config(node, config)
             ),
@@ -163,12 +163,19 @@ class StoragePage(BasePage):
                 ("Succeeded", stats.succeeded),
                 ("Failed", stats.failed),
                 ("Not Included", stats.not_included),
+                ("Stale", stats.stale),
                 ("Waiting for Check", stats.waiting),
+                (
+                    "Next Check",
+                    f"#{stats.next_check_height}"
+                    if stats.next_check_height is not None
+                    else "None",
+                ),
             ]
         )
 
     @staticmethod
-    def _earnings(stats, config) -> str:
+    def _earnings(stats) -> str:
         if stats is None:
             return TRACKING_OFF
         text = _rows(
@@ -178,7 +185,7 @@ class StoragePage(BasePage):
                 ("Net", _signed_amount(stats.net)),
             ]
         )
-        window: Optional[int] = getattr(config, "storage_claim_fee_window", None)
+        window: Optional[int] = stats.check_window
         if window is not None:
             text += f"\nChecks run {window} blocks after a claim is sent."
         return text
