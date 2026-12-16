@@ -8,7 +8,16 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from utils.config import build_node_config
+from utils.config import build_node_config, load_config
+
+
+class ConfigDefaultsTests(unittest.TestCase):
+    def test_default_tx_check_schedule(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = load_config(Path(tmp))
+        self.assertEqual(config["cli"]["tx_check_window"], 64)
+        self.assertEqual(config["cli"]["tx_check_stride"], 8)
+        self.assertNotIn("claim_check_window", config["cli"])
 
 
 class BuildNodeConfigSentLogTests(unittest.TestCase):

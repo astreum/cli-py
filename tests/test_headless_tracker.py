@@ -53,9 +53,26 @@ class HeadlessTrackerTests(unittest.TestCase):
         code, _ = self.run_headless()
         self.assertEqual(code, 0)
         self.mocks["start_transaction_tracker"].assert_called_once_with(
-            node=self.node, data_dir=self.data_dir, poll_interval=10.0
+            node=self.node,
+            data_dir=self.data_dir,
+            poll_interval=10.0,
+            check_window=64,
+            check_stride=8,
         )
         stop.assert_called_once_with()
+
+    def test_headless_passes_configured_check_schedule(self):
+        self.configs["cli"]["tx_check_window"] = 100
+        self.configs["cli"]["tx_check_stride"] = 5
+        code, _ = self.run_headless()
+        self.assertEqual(code, 0)
+        self.mocks["start_transaction_tracker"].assert_called_once_with(
+            node=self.node,
+            data_dir=self.data_dir,
+            poll_interval=10.0,
+            check_window=100,
+            check_stride=5,
+        )
 
     def test_headless_tracker_start_error_keeps_running(self):
         self.mocks["start_transaction_tracker"].side_effect = OSError("denied")

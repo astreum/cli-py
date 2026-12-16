@@ -188,8 +188,11 @@ class AppTrackerStartTests(unittest.TestCase):
         self.start_tracker = patcher.start()
         self.addCleanup(patcher.stop)
 
-    def make_app(self):
-        configs = {"cli": {"latest_block_hash_poll_interval": 10.0}, "node": {}}
+    def make_app(self, cli=None):
+        configs = {
+            "cli": {"latest_block_hash_poll_interval": 10.0, **(cli or {})},
+            "node": {},
+        }
         return App(data_dir=self.data_dir, configs=configs, node=self.node)
 
     def test_app_starts_tracker(self):
@@ -197,11 +200,26 @@ class AppTrackerStartTests(unittest.TestCase):
         self.start_tracker.return_value = (tracker, stop)
         app = self.make_app()
         self.start_tracker.assert_called_once_with(
-            node=self.node, data_dir=self.data_dir, poll_interval=10.0
+            node=self.node,
+            data_dir=self.data_dir,
+            poll_interval=10.0,
+            check_window=64,
+            check_stride=8,
         )
         self.assertIs(app.tx_tracker, tracker)
         app.stop_tx_tracker()
         stop.assert_called_once_with()
+
+    def test_app_passes_configured_check_schedule(self):
+        self.start_tracker.return_value = (mock.Mock(), mock.Mock())
+        self.make_app(cli={"tx_check_window": 100, "tx_check_stride": 5})
+        self.start_tracker.assert_called_once_with(
+            node=self.node,
+            data_dir=self.data_dir,
+            poll_interval=10.0,
+            check_window=100,
+            check_stride=5,
+        )
 
     def test_app_tracker_start_error_turns_tracking_off(self):
         self.start_tracker.side_effect = OSError("denied")

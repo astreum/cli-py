@@ -77,6 +77,8 @@ def load_config(data_dir: Path) -> dict[str, Any]:
     default_cli_configs = {
         "api_host": "127.0.0.1",
         "api_port": 52781,
+        "tx_check_window": 64,
+        "tx_check_stride": 8,
         "on_startup_connect_node": True,
         "on_startup_validate_blockchain": True,
         "on_startup_verify_blockchain": False,

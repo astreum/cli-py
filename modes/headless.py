@@ -84,6 +84,8 @@ def run_headless(
         load_node_forks(data_dir=data_dir, node=node)
 
         poll_interval = configs["cli"]["latest_block_hash_poll_interval"]
+        check_window = configs["cli"].get("tx_check_window", 64)
+        check_stride = configs["cli"].get("tx_check_stride", 8)
         stop_latest_block_hash_poller_fn = start_latest_block_hash_poller(
             node=node,
             data_dir=data_dir,
@@ -94,6 +96,8 @@ def run_headless(
                 node=node,
                 data_dir=data_dir,
                 poll_interval=poll_interval,
+                check_window=check_window,
+                check_stride=check_stride,
             )
         except Exception as exc:
             sys.stdout.write(f"transaction tracking is off: {exc}\n")

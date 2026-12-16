@@ -68,11 +68,15 @@ class App:
         )
         self.tx_tracker: Optional[TransactionTracker] = None
         self.stop_tx_tracker: Callable[[], None] = lambda: None
+        check_window = self.configs["cli"].get("tx_check_window", 64)
+        check_stride = self.configs["cli"].get("tx_check_stride", 8)
         try:
             self.tx_tracker, self.stop_tx_tracker = start_transaction_tracker(
                 node=self.node,
                 data_dir=self.data_dir,
                 poll_interval=poll_interval,
+                check_window=check_window,
+                check_stride=check_stride,
             )
         except Exception as exc:
             self.node.logger.warning("Transaction tracking is off: %s", exc)
