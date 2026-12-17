@@ -6,7 +6,24 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from modes.tui.element import PageElement
+from modes.tui.element import PageElement, RawElement
+from modes.tui.base import BasePage
+
+
+class EmptyTitleTests(unittest.TestCase):
+    def test_empty_title_renders_no_heading(self):
+        page = BasePage(title="")
+        page.elements = [PageElement("A")]
+        lines, cursor = page.render_with_cursor()
+        self.assertEqual(lines, ["> A"])
+        self.assertIsNone(cursor)
+        self.assertEqual(page.element_spans, [(0, 0)])
+
+    def test_named_title_keeps_heading(self):
+        page = BasePage(title="T")
+        page.elements = [PageElement("A")]
+        lines, _ = page.render_with_cursor()
+        self.assertEqual(lines[:2], ["\x1b[1mT\x1b[0m", ""])
 
 
 class ElementTests(unittest.TestCase):
@@ -55,6 +72,13 @@ class ElementTests(unittest.TestCase):
 
     def test_selected_option_is_none_without_options(self):
         self.assertIsNone(PageElement(label="x").selected_option)
+
+
+class RawElementTests(unittest.TestCase):
+    def test_raw_element_is_not_selectable(self):
+        element = RawElement(["a", "b"])
+        self.assertFalse(element.selectable)
+        self.assertEqual(element.render(focus=True), ["a", "b"])
 
 
 if __name__ == "__main__":

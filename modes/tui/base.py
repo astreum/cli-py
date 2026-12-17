@@ -38,7 +38,9 @@ class BasePage:
         cursor_active: bool = False,
     ) -> Tuple[List[str], Optional[Tuple[int, int]]]:
         self.ensure_focus()
-        lines: List[str] = [f"\x1b[1m{self.title}\x1b[0m", ""]
+        lines: List[str] = []
+        if self.title:
+            lines = [f"\x1b[1m{self.title}\x1b[0m", ""]
         cursor_pos: Optional[Tuple[int, int]] = None
         self.element_spans = []
 

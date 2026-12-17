@@ -29,10 +29,13 @@ def make_app(pages=None, active_view="menu"):
     app.pages = pages or {"menu": make_page([PageElement("A")])}
     app.active_view = active_view
     app.previous_view = None
+    app.focus_region = "main"
+    app.rail_index = None
     app.input_focus = False
+    app.body_offset = 0
     app.flash_message = None
     app.flash_level = "info"
-    app.header_block = []
+    app.should_exit = False
     app.node = SimpleNamespace(
         latest_block_hash=None,
         is_connected=False,
@@ -40,8 +43,6 @@ def make_app(pages=None, active_view="menu"):
         config=SimpleNamespace(chain="test"),
     )
     app.lines = []
-    app.line_offset = 0
-    app.body_lines = None
     app.cursor_position = None
     return app
 
@@ -116,17 +117,17 @@ class FlashApiTests(unittest.TestCase):
 
 
 class FlashSlotTests(unittest.TestCase):
-    def test_slot_keeps_body_in_place(self):
+    def test_flash_keeps_the_body_in_place(self):
         app = make_app()
         render(app)
-        start = app.body_lines[0]
-        self.assertEqual(app.lines[start - 2], "")
-
+        start = app.pane_top
+        before = list(app.lines[start:start + 3])
         app.flash_message = "hello"
         app.flash_level = "error"
         render(app)
-        self.assertEqual(app.body_lines[0], start)
-        self.assertIn("hello", app.lines[start - 2])
+        self.assertEqual(app.pane_top, start)
+        self.assertIn("hello", app.lines[start - 1])
+        self.assertEqual(app.lines[start:start + 3], before)
 
 
 class PageChangeTests(unittest.TestCase):

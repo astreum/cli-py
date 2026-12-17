@@ -201,3 +201,11 @@ class PageElement:
         del self.input[row]
         self.input_index = (row - 1, new_col)
 
+
+class RawElement(PageElement):
+    def __init__(self, lines: List[str]) -> None:
+        super().__init__(label="", enabled=False)
+        self.lines = lines
+
+    def render(self, focus: bool = False) -> List[str]:
+        return list(self.lines)

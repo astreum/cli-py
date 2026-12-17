@@ -13,6 +13,8 @@ FLASH_STYLES = {
 }
 FLASH_RESET = "\x1b[0m"
 
+FALLBACK_SIZE = (128, 64)
+
 
 def build_flash_line(text: Optional[str], level: str, width: int) -> str:
     """Return the flash line, color codes included, in at most `width` characters."""
@@ -27,121 +29,99 @@ def build_flash_line(text: Optional[str], level: str, width: int) -> str:
     room = width - overhead - len(suffix)
     return f"{style}{text[:room]}{suffix}{FLASH_RESET}"
 
-def build_block_summary(node) -> str:
-    head_hash = getattr(node, "latest_block_hash", None)
-    if head_hash is None:
-        return "  No blocks yet!"
-    return f"  Block  \u2502  0x{head_hash.hex()[:16]}"
-
-def build_node_status(node) -> str:
-    chain = node.config.chain
-    connected = "connected" if getattr(node, "is_connected", False) else "disconnected"
-    peer_count = len(getattr(node, "peers", {}))
-    peer_word = "peer" if peer_count == 1 else "peers"
-    return f"  {chain}  \u2502  {connected}  \u2502  {peer_count} {peer_word}"
-
 
 def scroll_to_span(offset: int, rows: int, start: int, end: int) -> int:
     """Return the line offset that keeps lines start..end inside the window."""
-    if end - start + 1 > rows:
-        return max(start, min(offset, end - rows + 1))
-    if start < offset:
-        return start
-    if end >= offset + rows:
-        return end - rows + 1
-    return offset
+    # Imported here because frame imports build_flash_line from this module.
+    from .frame import scroll_to_span as _impl
+
+    return _impl(offset, rows, start, end)
 
 
 def apply_cursor_overlay(line: str, col: int, width: int) -> str:
+    """Style the visible character at column ``col``, ignoring ANSI codes."""
+    # Imported here because frame imports build_flash_line from this module.
+    from .frame import ANSI_RE
+
     if col < 0 or col >= width:
         return line
 
-    if col >= len(line):
-        before = line.ljust(col)
-        char = " "
-        after = ""
-    else:
-        before = line[:col]
-        char = line[col]
-        after = line[col + 1 :]
+    out: List[str] = []
+    visible = 0
+    index = 0
+    length = len(line)
 
-    return f"{before}{CURSOR_STYLE}{char}{CURSOR_RESET}{after}"
+    while index < length and visible < col:
+        match = ANSI_RE.match(line, index)
+        if match is not None:
+            out.append(match.group())
+            index = match.end()
+        else:
+            out.append(line[index])
+            visible += 1
+            index += 1
+
+    if visible < col:
+        out.append(" " * (col - visible))
+
+    # Keep escape codes that sit at the cursor column ahead of the styling.
+    while index < length:
+        match = ANSI_RE.match(line, index)
+        if match is None:
+            break
+        out.append(match.group())
+        index = match.end()
+
+    char = line[index] if index < length else " "
+    out.append(f"{CURSOR_STYLE}{char}{CURSOR_RESET}")
+    if index < length:
+        out.append(line[index + 1:])
+    return "".join(out)
 
 
 def draw(app: "App"):
-    """
-    Renders the visible slice of 'lines' based on 'offset'.
-    """
-    buffer = ["\033[H"]
+    """Write each frame line as is, padding by visible width only."""
+    # Imported here because frame imports build_flash_line from this module.
+    from .frame import visible_width
+
+    rows: List[str] = []
 
     cursor: Optional[Tuple[int, int]] = getattr(app, "cursor_position", None)
+    width = app.window_cols
 
-    for i in range(app.window_rows):
-        line_idx = app.line_offset + i
-        
+    for line_idx in range(app.window_rows):
         if line_idx < len(app.lines):
-            clean_line = app.lines[line_idx][:app.window_cols]
+            line = app.lines[line_idx]
         else:
-            clean_line = ""
+            line = ""
 
         if cursor is not None and line_idx == cursor[0]:
-            clean_line = apply_cursor_overlay(clean_line, cursor[1], app.window_cols)
+            line = apply_cursor_overlay(line, cursor[1], width)
 
-        clean_line = clean_line.ljust(app.window_cols)
+        padding = width - visible_width(line)
+        if padding > 0:
+            line += " " * padding
 
-        buffer.append(f"{clean_line}\n")
+        rows.append(line)
 
-    sys.stdout.write("".join(buffer))
+    sys.stdout.write("\033[H" + "\n".join(rows))
     sys.stdout.flush()
 
 def render_app(app) -> None:
-    """Render the shared header/body layout for an app instance."""
+    """Build and draw the frame for the current terminal size."""
+    # Imported here because frame imports build_flash_line from this module.
+    from .frame import build_frame
+
     try:
         cols, rows = os.get_terminal_size()
     except OSError:
-        cols, rows = 256, 128
-
-    # Clamp to the max size we support.
-    cols = min(cols, 256)
-    rows = min(rows, 128)
-
-    lines: List[str] = ["","",""]
-
-    lines.extend(app.header_block)
-    lines.append("")
-    lines.append(build_block_summary(app.node))
-    lines.append(build_node_status(app.node))
-    lines.append("")
-
-    lines.append(build_flash_line(app.flash_message, app.flash_level, cols))
-    lines.append("")
-
-    body_start = len(lines)
-    page = app.pages.get(app.active_view)
-    if page is None:
-        page = app.pages["menu"]
-        
-    page.load_elements(app=app)
-    body_lines, cursor_pos = page.render_with_cursor(cursor_active=app.input_focus)
-    lines.extend(body_lines)
-    app.body_lines = (
-        (body_start, body_start + len(body_lines) - 1) if body_lines else None
-    )
-    lines.append("")
-
-    app.lines = lines
-    app.cursor_position = None
-    if cursor_pos is not None and app.input_focus:
-        app.cursor_position = (body_start + cursor_pos[0], cursor_pos[1])
-
-    app.window_cols = cols
-    app.window_rows = rows
-
-    if page.has_selectable() and 0 <= page.index < len(page.element_spans):
-        span_start, span_end = page.element_spans[page.index]
-        app.line_offset = scroll_to_span(
-            app.line_offset, rows, body_start + span_start, body_start + span_end
-        )
-        app.line_offset = max(0, min(app.line_offset, max(0, len(lines) - rows)))
-
+        cols, rows = FALLBACK_SIZE
+    if cols <= 0 or rows <= 0:
+        cols, rows = FALLBACK_SIZE
+    if getattr(app, "_last_size", None) != (cols, rows):
+        app._last_size = (cols, rows)
+        sys.stdout.write("\x1b[2J")
+    frame = build_frame(app, cols, rows)
+    app.lines = frame.lines
+    app.cursor_position = frame.cursor
     draw(app=app)

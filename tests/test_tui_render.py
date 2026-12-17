@@ -1,0 +1,123 @@
+import contextlib
+import io
+import re
+import sys
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from modes.tui.base import BasePage
+from modes.tui.element import PageElement
+from modes.tui.model import App
+from modes.tui.render import CURSOR_STYLE, apply_cursor_overlay, draw, render_app
+
+
+def make_app():
+    page = BasePage(title="")
+    page.elements = [PageElement("A")]
+    app = App.__new__(App)
+    app.pages = {"menu": page}
+    app.active_view = "menu"
+    app.previous_view = None
+    app.focus_region = "main"
+    app.rail_index = None
+    app.input_focus = False
+    app.body_offset = 0
+    app.flash_message = None
+    app.flash_level = "info"
+    app.node = SimpleNamespace(
+        config=SimpleNamespace(chain="test"),
+        is_connected=False,
+        peers={},
+        latest_block_hash=None,
+        latest_block=None,
+    )
+    app.lines = []
+    app.cursor_position = None
+    return app
+
+
+def render(app, size=(80, 24)):
+    out = io.StringIO()
+    with mock.patch("modes.tui.render.os.get_terminal_size", return_value=size), \
+         contextlib.redirect_stdout(out):
+        render_app(app)
+    return out.getvalue()
+
+
+class RenderTests(unittest.TestCase):
+    def test_frame_fills_the_terminal(self):
+        app = make_app()
+        render(app)
+        self.assertEqual((app.window_cols, app.window_rows), (80, 24))
+        self.assertEqual(len(app.lines), 24)
+
+    def test_terminal_size_is_used_as_is(self):
+        app = make_app()
+        render(app, size=(300, 200))
+        self.assertEqual((app.window_cols, app.window_rows), (300, 200))
+        self.assertEqual(len(app.lines), 200)
+
+    def test_oserror_uses_the_fallback(self):
+        app = make_app()
+        out = io.StringIO()
+        with mock.patch("modes.tui.render.os.get_terminal_size", side_effect=OSError), \
+             contextlib.redirect_stdout(out):
+            render_app(app)
+        self.assertEqual((app.window_cols, app.window_rows), (128, 64))
+
+    def test_size_change_clears_the_screen(self):
+        app = make_app()
+        render(app, size=(80, 24))
+        out = render(app, size=(120, 30))
+        self.assertIn("\x1b[2J", out)
+
+    def test_no_clear_without_size_change(self):
+        app = make_app()
+        render(app, size=(80, 24))
+        out = render(app, size=(80, 24))
+        self.assertNotIn("\x1b[2J", out)
+
+    def test_draw_writes_styled_lines_without_slicing(self):
+        app = make_app()
+        app.window_cols = 20
+        app.window_rows = 1
+        app.lines = ["\x1b[1m" + "x" * 20 + "\x1b[0m"]
+        app.cursor_position = None
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            draw(app)
+        visible = re.sub(r"\x1b\[[0-9;]*m", "", out.getvalue())
+        self.assertIn("x" * 20, visible)
+
+    def test_draw_has_no_trailing_newline(self):
+        app = make_app()
+        app.window_cols = 20
+        app.window_rows = 3
+        app.lines = ["a" * 20, "b" * 20, "c" * 20]
+        app.cursor_position = None
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            draw(app)
+        text = out.getvalue()
+        self.assertFalse(text.endswith("\n"))
+        self.assertEqual(text.count("\n"), 2)
+        self.assertTrue(text.startswith("\033[H"))
+
+    def test_cursor_overlay_skips_ansi(self):
+        result = apply_cursor_overlay("\x1b[1mAB", 1, 10)
+        self.assertTrue(result.startswith("\x1b[1mA"))
+        self.assertIn(f"{CURSOR_STYLE}B", result)
+
+    def test_cursor_overlay_pads_past_the_end(self):
+        result = apply_cursor_overlay("A", 3, 10)
+        self.assertIn("  \x1b[47m", result)
+
+
+if __name__ == "__main__":
+    unittest.main()

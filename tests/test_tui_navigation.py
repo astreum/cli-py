@@ -95,12 +95,14 @@ def make_app(page):
     app.active_view = "p"
     app.input_focus = False
     app.previous_view = None
+    app.focus_region = "main"
+    app.rail_index = None
     app.flash_message = None
     app.flash_level = "info"
-    app.lines = ["x"] * 50
-    app.window_rows = 10
-    app.line_offset = 5
-    app.body_lines = None
+    app.body_offset = 5
+    app.pane_height = 10
+    app.content_height = 50
+    app.should_exit = False
     return app
 
 
@@ -118,20 +120,20 @@ class AppKeyTests(unittest.TestCase):
         app.handle_enter()
         self.assertEqual(calls, [])
 
-    def test_arrow_on_page_with_selectable_elements_keeps_line_offset(self):
+    def test_arrow_on_page_with_selectable_elements_keeps_body_offset(self):
         page = make_page([PageElement("A"), PageElement("B")])
         app = make_app(page)
         app.handle_special_key("B")
         self.assertEqual(page.index, 1)
-        self.assertEqual(app.line_offset, 5)
+        self.assertEqual(app.body_offset, 5)
 
-    def test_arrow_on_page_without_selectable_elements_scrolls_lines(self):
+    def test_arrow_on_page_without_selectable_elements_scrolls_content(self):
         page = make_page([PageElement("H", header=True)])
         app = make_app(page)
         app.handle_special_key("B")
-        self.assertEqual(app.line_offset, 6)
+        self.assertEqual(app.body_offset, 6)
         app.handle_special_key("A")
-        self.assertEqual(app.line_offset, 5)
+        self.assertEqual(app.body_offset, 5)
 
     def make_tall_app(self, offset):
         page = make_page(
@@ -140,15 +142,16 @@ class AppKeyTests(unittest.TestCase):
         page.render_with_cursor()
         self.assertEqual(page.element_spans[0], (2, 22))
         app = make_app(page)
-        app.body_lines = (0, 40)
-        app.line_offset = offset
+        app.pane_height = 10
+        app.content_height = 40
+        app.body_offset = offset
         return app, page
 
     def test_down_scrolls_inside_a_tall_focused_element(self):
         app, page = self.make_tall_app(offset=2)
         for _ in range(11):
             app.handle_special_key("B")
-        self.assertEqual((app.line_offset, page.index), (13, 0))
+        self.assertEqual((app.body_offset, page.index), (13, 0))
         app.handle_special_key("B")
         self.assertEqual(page.index, 1)
 
@@ -156,7 +159,7 @@ class AppKeyTests(unittest.TestCase):
         app, page = self.make_tall_app(offset=4)
         app.handle_special_key("A")
         app.handle_special_key("A")
-        self.assertEqual((app.line_offset, page.index), (2, 0))
+        self.assertEqual((app.body_offset, page.index), (2, 0))
         app.handle_special_key("A")
         self.assertEqual(page.index, 1)
 

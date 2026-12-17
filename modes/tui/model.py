@@ -1,4 +1,5 @@
 import os
+import select
 import sys
 import time
 from pathlib import Path
@@ -14,6 +15,8 @@ from utils.tx_tracker import TransactionTracker, start_transaction_tracker
 from astreum import Node, validate_blockchain, verify_blockchain
 from astreum.communication.disconnect import disconnect_node
 from astreum.communication.node import connect_node
+from modes.tui.keys import MAX_SEQUENCE, parse_key
+from modes.tui.rail import RAIL_ITEMS, rail_index_for_view
 from modes.tui.render import FLASH_STYLES, render_app
 from modes.tui.pages.accounts.create import AccountCreatePage
 from modes.tui.pages.accounts.list import AccountListPage
@@ -30,31 +33,17 @@ from modes.tui.pages.transaction_search import TransactionSearchPage
 if os.name == "nt":
     import msvcrt
 else:
-    import select
     import termios
     import tty
 
-HEADER_LINES = [
-    " \u2588\u2588\u2588\u2588\u2588\u2557   \u2588\u2588\u2588\u2588\u2588\u2557  \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2557 \u2588\u2588\u2588\u2588\u2588\u2588\u2557  \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2557 \u2588\u2588\u2557   \u2588\u2588\u2557 \u2588\u2588\u2588\u2557   \u2588\u2588\u2588\u2557",
-    "\u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2557 \u2588\u2588\u2554\u2550\u2550\u2550\u255d  \u255a\u2550\u2550\u2588\u2588\u2554\u2550\u2550\u255d \u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2557 \u2588\u2588\u2554\u2550\u2550\u2550\u2550\u255d \u2588\u2588\u2551   \u2588\u2588\u2551 \u2588\u2588\u2588\u2588\u2557 \u2588\u2588\u2588\u2588\u2551",
-    "\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2551 \u255a\u2588\u2588\u2588\u2588\u2588\u2557     \u2588\u2588\u2551    \u2588\u2588\u2588\u2588\u2588\u2588\u2554\u255d \u2588\u2588\u2588\u2588\u2588\u2557   \u2588\u2588\u2551   \u2588\u2588\u2551 \u2588\u2588\u2554\u2588\u2588\u2588\u2588\u2554\u2588\u2588\u2551",
-    "\u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2551  \u255a\u2550\u2550\u2550\u2588\u2588\u2557    \u2588\u2588\u2551    \u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2557 \u2588\u2588\u2554\u2550\u2550\u255d   \u2588\u2588\u2551   \u2588\u2588\u2551 \u2588\u2588\u2551\u255a\u2588\u2588\u2554\u255d\u2588\u2588\u2551",
-    "\u2588\u2588\u2551  \u2588\u2588\u2551 \u2588\u2588\u2588\u2588\u2588\u2588\u2554\u255d    \u2588\u2588\u2551    \u2588\u2588\u2551  \u2588\u2588\u2551 \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2557 \u255a\u2588\u2588\u2588\u2588\u2588\u2588\u2554\u255d \u2588\u2588\u2551 \u255a\u2550\u255d \u2588\u2588\u2551",
-    "\u255a\u2550\u255d  \u255a\u2550\u255d \u255a\u2550\u2550\u2550\u2550\u2550\u255d     \u255a\u2550\u255d    \u255a\u2550\u255d  \u255a\u2550\u255d \u255a\u2550\u2550\u2550\u2550\u2550\u2550\u255d  \u255a\u2550\u2550\u2550\u2550\u2550\u255d  \u255a\u2550\u255d     \u255a\u2550\u255d",
-    "",
-    " \u2588\u2588\u2588\u2588\u2588\u2588\u2557  \u2588\u2588\u2557      \u2588\u2588\u2557",
-    "\u2588\u2588\u2554\u2550\u2550\u2550\u2550\u255d  \u2588\u2588\u2551      \u2588\u2588\u2551",
-    "\u2588\u2588\u2551       \u2588\u2588\u2551      \u2588\u2588\u2551",
-    "\u2588\u2588\u2551       \u2588\u2588\u2551      \u2588\u2588\u2551",
-    "\u255a\u2588\u2588\u2588\u2588\u2588\u2588\u2557  \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2557 \u2588\u2588\u2551",
-    " \u255a\u2550\u2550\u2550\u2550\u2550\u255d  \u255a\u2550\u2550\u2550\u2550\u2550\u2550\u255d \u255a\u2550\u255d",
-]
+
 class App:
     lines: List[str]
-    header_lines: Optional[Tuple[int, int]]
-    body_lines: Optional[Tuple[int, int]]
     flash_message: Optional[str]
     flash_level: str
+    # Defaults keep hand-built App instances in the page region; __init__ sets them too.
+    focus_region: str = "main"
+    rail_index: Optional[int] = None
 
     def __init__(self, *, data_dir: Path, configs: dict[str, Any], node: Node) -> None:
         self.data_dir = data_dir
@@ -80,8 +69,7 @@ class App:
             )
         except Exception as exc:
             self.node.logger.warning("Transaction tracking is off: %s", exc)
-        
-        self.header_block = HEADER_LINES
+
         self.pages = {
             "menu": MenuPage(),
             "search": SearchPage(),
@@ -99,11 +87,15 @@ class App:
         self.active_view = "menu"
         self.previous_view = None
         self.input_focus = False
+        self.focus_region = "main"
+        self.rail_index = None
+        self.body_offset = 0
+        self.pane_cols = 0
+        self.pane_top = 0
+        self.pane_height = 0
+        self.content_height = 0
 
         self.lines = []
-        self.line_offset = 0
-        self.header_lines = None
-        self.body_lines = None
         self.flash_message = None
         self.flash_level = "info"
         self.cursor_position = None
@@ -126,6 +118,8 @@ class App:
         self.flash_level = "info"
 
     def go_to(self, view: str, previous: Optional[str] = None) -> None:
+        if view != self.active_view:
+            self.body_offset = 0
         self.previous_view = previous
         self.active_view = view
         self.clear_flash()
@@ -156,6 +150,27 @@ class App:
             except Exception:
                 pass
 
+    def toggle_focus(self) -> None:
+        if self.focus_region == "rail":
+            self.focus_region = "main"
+            return
+        self.focus_region = "rail"
+        index = rail_index_for_view(self.active_view)
+        self.rail_index = 0 if index is None else index
+        self.input_focus = False
+
+    def move_rail(self, delta: int) -> None:
+        current = self.rail_index or 0
+        self.rail_index = (current + delta) % len(RAIL_ITEMS)
+
+    def activate_rail(self) -> None:
+        item = RAIL_ITEMS[self.rail_index or 0]
+        if item.view is None:
+            self.should_exit = True
+        else:
+            self.go_to(item.view, previous=self.active_view)
+        self.focus_region = "main"
+
     def handle_special_key(self, code: str):
         direction_map = {
             'H': "up",
@@ -171,6 +186,11 @@ class App:
         if direction is None:
             return
 
+        if self.focus_region == "rail":
+            if direction in ("up", "down"):
+                self.move_rail(-1 if direction == "up" else 1)
+            return
+
         if self.input_focus:
             element = self.element_in_focus()
             if element is None:
@@ -183,36 +203,38 @@ class App:
             if direction in ("up", "down"):
                 if not page.has_selectable():
                     if direction == "up":
-                        if self.line_offset > 0:
-                            self.line_offset -= 1
+                        if self.body_offset > 0:
+                            self.body_offset -= 1
                     else:
-                        max_offset = max(0, len(self.lines) - self.window_rows)
-                        if self.line_offset < max_offset:
-                            self.line_offset += 1
+                        max_offset = max(0, self.content_height - self.pane_height)
+                        if self.body_offset < max_offset:
+                            self.body_offset += 1
                 elif self._scroll_inside_focused(direction):
                     return
                 page.navigate(forward=forward)
                 return
 
     def _scroll_inside_focused(self, direction: str) -> bool:
-        """Scroll within a focused element taller than the window; True if scrolled."""
+        """Scroll toward the focused element; True if the viewport moved."""
         page = self.pages[self.active_view]
-        if not self.body_lines or not (0 <= page.index < len(page.element_spans)):
+        if not (0 <= page.index < len(page.element_spans)):
+            return False
+        if self.pane_height <= 0:
             return False
         span_start, span_end = page.element_spans[page.index]
-        start = self.body_lines[0] + span_start
-        end = self.body_lines[0] + span_end
-        if end - start + 1 <= self.window_rows:
-            return False
-        if direction == "down" and end >= self.line_offset + self.window_rows:
-            self.line_offset += 1
+        if direction == "down" and span_end >= self.body_offset + self.pane_height:
+            self.body_offset += 1
             return True
-        if direction == "up" and self.line_offset > start:
-            self.line_offset -= 1
+        if direction == "up" and self.body_offset > span_start:
+            self.body_offset -= 1
             return True
         return False
 
     def handle_enter(self) -> bool:
+        if self.focus_region == "rail":
+            self.activate_rail()
+            return
+
         element = self.element_in_focus()
         if element is None or not element.selectable:
             return
@@ -243,6 +265,10 @@ class App:
                 element.handle_input_delete()
         
     def handle_return(self):
+        if self.focus_region == "rail":
+            self.focus_region = "main"
+            return
+
         if self.input_focus:
             self.input_focus = False
             return
@@ -284,6 +310,7 @@ class KeyboardInput:
         self._is_windows = os.name == "nt"
         self._fd: Optional[int] = None
         self._old_settings: Optional[List[Any]] = None
+        self._pending = ""
 
     def __enter__(self) -> "KeyboardInput":
         if not self._is_windows:
@@ -309,23 +336,31 @@ class KeyboardInput:
         if self._fd is None:
             return None
 
-        ready, _, _ = select.select([sys.stdin], [], [], 0)
-        if not ready:
-            return None
+        while True:
+            parsed = parse_key(self._pending)
+            if parsed is not None:
+                (kind, key), consumed = parsed
+                self._pending = self._pending[consumed:]
+                return (kind, key)
 
-        ch = sys.stdin.read(1)
-        if ch == "\x1b":
+            if len(self._pending) >= MAX_SEQUENCE:
+                self._pending = self._pending[1:]
+                return ("char", "\x1b")
+
             ready, _, _ = select.select([sys.stdin], [], [], 0)
             if not ready:
-                return ("char", ch)
-            next_ch = sys.stdin.read(1)
-            if next_ch != "[":
-                return ("char", ch)
-            if not select.select([sys.stdin], [], [], 0)[0]:
-                return ("char", ch)
-            arrow = sys.stdin.read(1)
-            return ("special", arrow)
-        return ("char", ch)
+                if self._pending.startswith("\x1b"):
+                    self._pending = self._pending[1:]
+                    return ("char", "\x1b")
+                return None
+
+            ch = sys.stdin.read(1)
+            if ch == "":
+                if self._pending.startswith("\x1b"):
+                    self._pending = self._pending[1:]
+                    return ("char", "\x1b")
+                return None
+            self._pending += ch
 
 
 def shutdown_node(app: App) -> list[str]:
@@ -380,6 +415,8 @@ def run_tui(*, data_dir: Path, configs: dict[str, Any], node: Node) -> int:
                         app.handle_return()
                     elif key in ("\x08", "\x7f"):
                         app.handle_delete()
+                    elif key == "\t":
+                        app.toggle_focus()
                     else:
                         app.handle_char(key)
                     updated = True
