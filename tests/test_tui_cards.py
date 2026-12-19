@@ -75,10 +75,16 @@ class BuildCardTests(unittest.TestCase):
         self.assertIn(self.styles.inv_bold + "ACCOUNTS", lines[1])
         self.assertIn(self.styles.inv_bold + "4 Accounts", lines[3])
         self.assertIn(self.styles.inv_muted + "on this node", lines[4])
-        # clipped corners: top/bottom rows leave one plain cell at each edge
-        self.assertEqual(visible(lines[0]), " " * 20)
-        self.assertTrue(lines[0].startswith(" " + self.styles.inv))
-        self.assertTrue(lines[0].endswith("\x1b[0m "))
+        # rounded corners: quadrant blocks carry only the inner quarter
+        self.assertEqual(visible(lines[0]), "\u2597" + " " * 18 + "\u2596")
+        self.assertEqual(visible(lines[-1]), "\u259d" + " " * 18 + "\u2598")
+        self.assertTrue(
+            lines[0].startswith(self.styles.fill + "\u2597")
+        )
+        self.assertIn(self.styles.inv, lines[0])
+        self.assertTrue(
+            lines[0].endswith(self.styles.fill + "\u2596" + "\x1b[0m")
+        )
         self.assertTrue(lines[1].startswith(self.styles.inv))
         self.assertTrue(lines[1].endswith("\x1b[0m"))
 

@@ -16,6 +16,13 @@ BOTTOM_RIGHT = "\u256f"
 HORIZONTAL = "\u2500"
 VERTICAL = "\u2502"
 
+# Quadrant blocks that round the corners of a solid cream tile: each cell
+# carries the quarter of the fill that touches the tile's interior.
+CORNER_TOP_LEFT = "\u2597"     # lower-right quadrant
+CORNER_TOP_RIGHT = "\u2596"    # lower-left quadrant
+CORNER_BOTTOM_LEFT = "\u259d"  # upper-right quadrant
+CORNER_BOTTOM_RIGHT = "\u2598" # upper-left quadrant
+
 
 def _render_segments(segments: Row, width: int) -> Tuple[str, int]:
     """Compose styled segments up to ``width`` visible columns."""
@@ -52,11 +59,13 @@ def build_card(
     rule = HORIZONTAL * inner
 
     if inverted:
-        # A solid cream tile with clipped corners: no outline glyphs, so
-        # the fill's edge is the card's edge and nothing appears to spill
-        # past a border stroke drawn inside the cell.
+        # A solid cream tile with smoothly rounded corners: no outline
+        # glyphs, and the corner cells carry only the fill quadrant that
+        # touches the tile so nothing spills outside its rounded shape.
+        middle = f"{styles.inv}{' ' * inner}{RESET}"
         lines: List[str] = [
-            f" {styles.inv}{' ' * inner}{RESET} "
+            f"{styles.fill}{CORNER_TOP_LEFT}{RESET}{middle}"
+            f"{styles.fill}{CORNER_TOP_RIGHT}{RESET}"
         ]
         content_rows: List[Row] = [[(title, styles.inv_bold)], []]
         content_rows.extend(rows)
@@ -64,7 +73,10 @@ def build_card(
             body, used = _render_segments(row, usable)
             pad = " " * max(0, usable - used)
             lines.append(f"{styles.inv}  {body}{pad}  {RESET}")
-        lines.append(f" {styles.inv}{' ' * inner}{RESET} ")
+        lines.append(
+            f"{styles.fill}{CORNER_BOTTOM_LEFT}{RESET}{middle}"
+            f"{styles.fill}{CORNER_BOTTOM_RIGHT}{RESET}"
+        )
         return lines
 
     border_style = styles.border

@@ -43,6 +43,7 @@ class StylesTests(unittest.TestCase):
         self.assertEqual(styles.muted, "\x1b[38;2;160;152;128m")
         self.assertEqual(styles.dim, "\x1b[38;2;110;105;92m")
         self.assertEqual(styles.border, "\x1b[38;2;58;56;48m")
+        self.assertEqual(styles.fill, "\x1b[38;2;236;228;192m")
         self.assertEqual(styles.inv, "\x1b[38;2;10;10;10m\x1b[48;2;236;228;192m")
         self.assertEqual(styles.inv_bold, "\x1b[1m" + styles.inv)
         self.assertEqual(
@@ -58,6 +59,7 @@ class StylesTests(unittest.TestCase):
             "muted",
             "dim",
             "border",
+            "fill",
             "inv",
             "inv_bold",
             "inv_muted",

@@ -67,6 +67,7 @@ class Styles:
             self.muted = _fg(MUTED_RGB)
             self.dim = _fg(DIM_RGB)
             self.border = _fg(BORDER_RGB)
+            self.fill = _fg(INV_BG_RGB)
             self.inv = _fg(INV_FG_RGB) + _bg(INV_BG_RGB)
             self.inv_bold = "\x1b[1m" + self.inv
             self.inv_muted = _fg(INV_MUTED_RGB) + _bg(INV_BG_RGB)
@@ -78,6 +79,7 @@ class Styles:
             self.muted = "\x1b[38;5;144m"
             self.dim = "\x1b[38;5;242m"
             self.border = "\x1b[38;5;238m"
+            self.fill = "\x1b[38;5;230m"
             self.inv = "\x1b[30;48;5;230m"
             self.inv_bold = "\x1b[1;30;48;5;230m"
             self.inv_muted = "\x1b[90;48;5;230m"
@@ -89,6 +91,7 @@ class Styles:
             self.muted = "\x1b[37m"
             self.dim = "\x1b[90m"
             self.border = "\x1b[90m"
+            self.fill = "\x1b[97m"
             self.inv = "\x1b[30;107m"
             self.inv_bold = "\x1b[1;30;107m"
             self.inv_muted = "\x1b[90;107m"
