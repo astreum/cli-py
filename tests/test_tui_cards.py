@@ -55,7 +55,7 @@ class BuildCardTests(unittest.TestCase):
         )
         self.assertEqual(len(visible(lines[3])), 26)
 
-    def test_inverted_card_fills_every_line(self):
+    def test_inverted_card_is_a_solid_cream_tile(self):
         lines = build_card(
             20,
             "ACCOUNTS",
@@ -70,11 +70,17 @@ class BuildCardTests(unittest.TestCase):
         for line in lines:
             self.assertIn(self.styles.inv, line)
             self.assertEqual(len(visible(line)), 20)
+            for glyph in "╭╮╰╯─│":
+                self.assertNotIn(glyph, visible(line))
         self.assertIn(self.styles.inv_bold + "ACCOUNTS", lines[1])
         self.assertIn(self.styles.inv_bold + "4 Accounts", lines[3])
         self.assertIn(self.styles.inv_muted + "on this node", lines[4])
-        self.assertTrue(lines[0].startswith(self.styles.inv))
-        self.assertTrue(lines[0].endswith("\x1b[0m"))
+        # clipped corners: top/bottom rows leave one plain cell at each edge
+        self.assertEqual(visible(lines[0]), " " * 20)
+        self.assertTrue(lines[0].startswith(" " + self.styles.inv))
+        self.assertTrue(lines[0].endswith("\x1b[0m "))
+        self.assertTrue(lines[1].startswith(self.styles.inv))
+        self.assertTrue(lines[1].endswith("\x1b[0m"))
 
 
 if __name__ == "__main__":
