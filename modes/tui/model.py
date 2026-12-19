@@ -18,6 +18,7 @@ from astreum.communication.node import connect_node
 from modes.tui.keys import MAX_SEQUENCE, parse_key
 from modes.tui.rail import RAIL_ITEMS, rail_index_for_view
 from modes.tui.render import FLASH_STYLES, render_app
+from modes.tui.splash import show_start_screen, show_stop_screen
 from modes.tui.pages.accounts.create import AccountCreatePage
 from modes.tui.pages.accounts.list import AccountListPage
 from modes.tui.pages.account_find import AccountSearchPage
@@ -396,10 +397,11 @@ def run_tui(*, data_dir: Path, configs: dict[str, Any], node: Node) -> int:
 
     sys.stdout.write(f"\033[?1049h\033[?25l")
     sys.stdout.flush()
-    render_app(app)
 
     try:
         with KeyboardInput() as keyboard:
+            show_start_screen(keyboard=keyboard)
+            render_app(app)
             last_render = time.time()
             while not app.should_exit:
                 updated = False
@@ -451,6 +453,10 @@ def run_tui(*, data_dir: Path, configs: dict[str, Any], node: Node) -> int:
                     latest_block_hash=latest_hash,
                     logger=app.node.logger,
                 )
+            try:
+                show_stop_screen()
+            except KeyboardInterrupt:
+                pass
         finally:
             sys.stdout.write(f"\033[?1049l\033[?25h")
             sys.stdout.flush()

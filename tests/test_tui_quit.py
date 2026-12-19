@@ -170,6 +170,47 @@ class RunTuiQuitTests(unittest.TestCase):
         self.assertLess(out.index(RESTORE), out.index(INTERRUPT_LINE))
         self.mocks["persist_node_latest_block_hash"].assert_called_once()
 
+    def test_splash_screens_run_before_and_after_the_shell(self):
+        order = []
+        with mock.patch(
+            "modes.tui.model.show_start_screen",
+            side_effect=lambda **kwargs: order.append("start"),
+        ), mock.patch(
+            "modes.tui.model.show_stop_screen",
+            side_effect=lambda: order.append("stop"),
+        ):
+            self.mocks["render_app"].side_effect = lambda app: order.append("render")
+            code, _ = self.run_tui()
+        self.assertEqual(code, 0)
+        self.assertEqual(order, ["start", "render", "stop"])
+
+    def test_stop_screen_runs_after_persist_and_before_restore(self):
+        with mock.patch(
+            "modes.tui.model.show_start_screen"
+        ), mock.patch(
+            "modes.tui.model.show_stop_screen",
+            side_effect=lambda: print("STOP_PAGE"),
+        ):
+            parent = mock.Mock()
+            parent.attach_mock(self.mocks["shutdown_node"], "shutdown_node")
+            parent.attach_mock(
+                self.mocks["persist_node_latest_block_hash"], "persist"
+            )
+            code, out = self.run_tui()
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            [c[0] for c in parent.mock_calls], ["shutdown_node", "persist"]
+        )
+        self.assertLess(out.index("STOP_PAGE"), out.index(RESTORE))
+
+    def test_interrupt_during_stop_screen_still_restores(self):
+        with mock.patch("modes.tui.model.show_start_screen"), mock.patch(
+            "modes.tui.model.show_stop_screen", side_effect=KeyboardInterrupt
+        ):
+            code, out = self.run_tui()
+        self.assertEqual(code, 0)
+        self.assertIn(RESTORE, out)
+
 
 class AppTrackerStartTests(unittest.TestCase):
     def setUp(self):
