@@ -211,6 +211,17 @@ class RunTuiQuitTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn(RESTORE, out)
 
+    def test_home_refresher_starts_and_stops(self):
+        page = mock.Mock()
+        self.app.pages = {"menu": page}
+        with mock.patch("modes.tui.model.show_start_screen"), mock.patch(
+            "modes.tui.model.show_stop_screen"
+        ):
+            code, _ = self.run_tui()
+        self.assertEqual(code, 0)
+        page.start_refresher.assert_called_once_with(self.app)
+        page.stop_refresher.assert_called_once_with()
+
 
 class AppTrackerStartTests(unittest.TestCase):
     def setUp(self):

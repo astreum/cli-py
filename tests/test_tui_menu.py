@@ -1,5 +1,6 @@
 import re
 import sys
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -260,6 +261,99 @@ class MenuPageTests(unittest.TestCase):
             text.index("NETWORK"),
         ]
         self.assertEqual(order, sorted(order))
+
+
+class HomeRefresherThreadTests(unittest.TestCase):
+    def setUp(self):
+        self.app = make_app()
+        self.block = make_block()
+        self.fetch = mock.patch(
+            "modes.tui.pages.menu.get_block_from_storage",
+            return_value=self.block,
+        ).start()
+        self.addCleanup(mock.patch.stopall)
+        mock.patch(
+            "modes.tui.pages.menu.block_holder", return_value="contact"
+        ).start()
+        mock.patch(
+            "modes.tui.pages.menu.calculate_discount_rate", return_value=0.0001
+        ).start()
+        self.accounts = mock.patch(
+            "modes.tui.pages.menu.load_accounts",
+            return_value=[("a", "1"), ("b", "2"), ("c", "3"), ("d", "4")],
+        ).start()
+
+    def snapshot_text(self, page):
+        page.load_elements(app=self.app)
+        return "\n".join(visible(line) for line in page.render())
+
+    def wait_for(self, predicate, timeout=2.0):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if predicate():
+                return True
+            time.sleep(0.005)
+        return False
+
+    def test_background_refresher_populates_the_homepage(self):
+        page = MenuPage(refresh_interval=0.01)
+        page.start_refresher(self.app)
+        try:
+            self.assertTrue(
+                self.wait_for(lambda: "4 Accounts" in self.snapshot_text(page))
+            )
+            text = self.snapshot_text(page)
+            self.assertIn("LATEST BLOCK", text)
+            self.assertIn("0.010000 %/block", text)
+        finally:
+            page.stop_refresher()
+
+    def test_background_refresher_picks_up_changes(self):
+        page = MenuPage(refresh_interval=0.01)
+        page.start_refresher(self.app)
+        try:
+            self.assertTrue(
+                self.wait_for(lambda: "Connected" in self.snapshot_text(page))
+            )
+            self.app.node.is_connected = False
+            self.assertTrue(
+                self.wait_for(lambda: "Offline" in self.snapshot_text(page))
+            )
+        finally:
+            page.stop_refresher()
+
+    def test_rendering_uses_cached_lines_without_main_thread_refresh(self):
+        page = MenuPage(refresh_interval=60.0)
+        page.start_refresher(self.app)
+        try:
+            self.assertTrue(
+                self.wait_for(lambda: "4 Accounts" in self.snapshot_text(page))
+            )
+            before = self.accounts.call_count
+            for _ in range(20):
+                page.load_elements(app=self.app)
+                page.render()
+            self.assertEqual(self.accounts.call_count, before)
+        finally:
+            page.stop_refresher()
+
+    def test_stop_refresher_ends_the_background_thread(self):
+        page = MenuPage(refresh_interval=60.0)
+        page.start_refresher(self.app)
+        thread = page._thread
+        self.assertTrue(thread.is_alive())
+        page.stop_refresher()
+        self.assertFalse(thread.is_alive())
+
+    def test_start_refresher_is_idempotent(self):
+        page = MenuPage(refresh_interval=60.0)
+        page.start_refresher(self.app)
+        try:
+            thread = page._thread
+            page.start_refresher(self.app)
+            self.assertIs(page._thread, thread)
+        finally:
+            page.stop_refresher()
 
 
 if __name__ == "__main__":

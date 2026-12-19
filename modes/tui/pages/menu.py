@@ -1,7 +1,15 @@
-"""Home view: a compact node dashboard in the Cyberspace palette."""
+"""Home view: a compact node dashboard in the Cyberspace palette.
+
+The dashboard data is collected into an immutable snapshot.  In the running
+TUI a background daemon thread refreshes that snapshot on an interval, so
+rendering (and sidebar navigation) only reads cached data on the main
+thread.
+"""
 
 from __future__ import annotations
 
+import threading
+from dataclasses import dataclass
 from typing import Any, List, Optional, Sequence, Tuple
 
 from astreum import format_astre_amount
@@ -26,6 +34,7 @@ NETWORK_LABEL_WIDTH = 5
 TWO_COLUMN_MIN = 66
 COLUMN_GAP = 2
 MIN_COLUMN = 26
+HOME_REFRESH_SECONDS = 2.0
 
 
 def short_hash(value: Any) -> str:
@@ -78,6 +87,23 @@ def format_fees(block: Any) -> str:
     return format_astre_amount(int(total))
 
 
+@dataclass(frozen=True)
+class HomeSnapshot:
+    """Preformatted dashboard data swapped between the refresher and UI."""
+
+    accounts: int = 0
+    height_text: str = "No block"
+    hash_text: str = ""
+    rate_text: str = PLACEHOLDER
+    transactions_text: str = PLACEHOLDER
+    fees_text: str = PLACEHOLDER
+    hot_text: str = "0 B / Not set"
+    cold_text: str = "0 B / Not set"
+    chain_text: str = "\u25cf No chain"
+    peers_text: str = "0"
+    status_text: str = "Offline"
+
+
 def _pair(
     label: str, value: str, label_width: int, styles: Styles
 ) -> Row:
@@ -107,21 +133,84 @@ def _join_columns(
 
 
 class MenuPage(BasePage):
-    def __init__(self) -> None:
+    def __init__(self, refresh_interval: float = HOME_REFRESH_SECONDS) -> None:
         super().__init__(title="ASTREUM")
         self._block_hash: Any = None
         self._block: Any = None
         self._card = RawElement(lines=[])
         self.elements = [self._card]
+        self._refresh_interval = refresh_interval
+        self._snapshot: Optional[HomeSnapshot] = None
+        self._snapshot_version = 0
+        self._lock = threading.Lock()
+        self._stop_event: Optional[threading.Event] = None
+        self._thread: Optional[threading.Thread] = None
+        self._lines_key: Optional[Tuple[int, int]] = None
+
+    # -- background refresher -------------------------------------------------
+
+    def start_refresher(self, app) -> None:
+        """Start the daemon thread that keeps the dashboard snapshot fresh."""
+        if self._thread is not None and self._thread.is_alive():
+            return
+        stop_event = threading.Event()
+        thread = threading.Thread(
+            target=self._refresh_loop,
+            args=(app, stop_event),
+            name="astreum-home-refresher",
+            daemon=True,
+        )
+        self._stop_event = stop_event
+        self._thread = thread
+        thread.start()
+
+    def stop_refresher(self, timeout: float = 0.5) -> None:
+        stop_event = self._stop_event
+        thread = self._thread
+        if stop_event is not None:
+            stop_event.set()
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=timeout)
+        self._stop_event = None
+        self._thread = None
+
+    def _refresh_loop(self, app, stop_event: threading.Event) -> None:
+        interval = self._refresh_interval
+        if interval <= 0:
+            interval = HOME_REFRESH_SECONDS
+        while not stop_event.is_set():
+            try:
+                snapshot = self._collect_snapshot(app)
+            except Exception:
+                snapshot = HomeSnapshot()
+            with self._lock:
+                self._snapshot = snapshot
+                self._snapshot_version += 1
+            if stop_event.wait(interval):
+                break
+
+    # -- rendering ------------------------------------------------------------
 
     def load_elements(self, app=None, *args, **kwargs):
         if app is None:
             app = kwargs.get("app")
         if app is None:
             return
-        block = self._latest_block(app)
         cols = max(1, int(getattr(app, "pane_cols", 67) or 0))
-        self._card.lines = self._dashboard_lines(app, block, cols)
+        if self._thread is not None and self._thread.is_alive():
+            with self._lock:
+                snapshot = self._snapshot
+                version = self._snapshot_version
+            if snapshot is None:
+                snapshot = HomeSnapshot()
+            key = (version, cols)
+            if key != self._lines_key or not self._card.lines:
+                self._card.lines = self._lines_from_snapshot(snapshot, cols)
+                self._lines_key = key
+        else:
+            snapshot = self._collect_snapshot(app)
+            self._card.lines = self._lines_from_snapshot(snapshot, cols)
+            self._lines_key = None
         self.elements = [self._card]
 
     def render_with_cursor(self, cursor_active: bool = False):
@@ -130,12 +219,45 @@ class MenuPage(BasePage):
             lines[0] = f"{STYLES.hi}{self.title}{RESET}"
         return lines, cursor
 
-    def _latest_block(self, app):
+    # -- data collection (worker thread, or synchronous without a thread) -----
+
+    def _collect_snapshot(self, app) -> HomeSnapshot:
         node = getattr(app, "node", None)
-        if node is None:
-            return None
         latest_hash = getattr(node, "latest_block_hash", None)
-        if latest_hash is None:
+        block = self._latest_block(node, latest_hash)
+        accounts = len(load_accounts(getattr(app, "data_dir", None)))
+
+        hash_text = short_hash(latest_hash)
+        if block is None:
+            height_text = "No block"
+            rate_text = PLACEHOLDER
+            tx_text = PLACEHOLDER
+            fee_text = PLACEHOLDER
+        else:
+            height_text = f"#{block.height:,}"
+            rate_text = format_rate_percent(block_discount_rate(block, node))
+            tx_text = str(getattr(block, "transaction_count", PLACEHOLDER))
+            fee_text = format_fees(block)
+
+        config = getattr(node, "config", None)
+        hot_text, cold_text = self._storage_texts(node, config)
+        chain_text, peers_text, status_text = self._network_texts(node, config)
+        return HomeSnapshot(
+            accounts=accounts,
+            height_text=height_text,
+            hash_text=hash_text,
+            rate_text=rate_text,
+            transactions_text=tx_text,
+            fees_text=fee_text,
+            hot_text=hot_text,
+            cold_text=cold_text,
+            chain_text=chain_text,
+            peers_text=peers_text,
+            status_text=status_text,
+        )
+
+    def _latest_block(self, node, latest_hash):
+        if node is None or latest_hash is None:
             return None
         if latest_hash != self._block_hash:
             self._block_hash = latest_hash
@@ -147,13 +269,64 @@ class MenuPage(BasePage):
                 self._block = None
         return self._block
 
-    def _dashboard_lines(self, app, block, cols: int) -> List[str]:
-        node = getattr(app, "node", None)
-        latest_hash = getattr(node, "latest_block_hash", None)
-        latest_rows = self._latest_rows(node, block, latest_hash)
-        accounts_rows = self._accounts_rows(app)
-        storage_rows = self._storage_rows(node)
-        network_rows = self._network_rows(node)
+    @staticmethod
+    def _storage_texts(node, config) -> Tuple[str, str]:
+        hot = getattr(node, "hot_storage_size", None) or 0
+        hot_limit = getattr(config, "hot_storage_limit", None)
+        cold = getattr(node, "cold_storage_size", None) or 0
+        cold_limit = getattr(config, "cold_storage_limit", None)
+
+        def usage(used, limit):
+            limit_text = (
+                format_bytes(limit) if limit is not None else "Not set"
+            )
+            return f"{format_bytes(used)} / {limit_text}"
+
+        return usage(hot, hot_limit), usage(cold, cold_limit)
+
+    @staticmethod
+    def _network_texts(node, config) -> Tuple[str, str, str]:
+        chain = getattr(config, "chain", None)
+        name = _network_name(chain) if chain else "No chain"
+        peers = len(getattr(node, "peers", None) or ())
+        status = (
+            "Connected" if getattr(node, "is_connected", False) else "Offline"
+        )
+        return f"\u25cf {name}", str(peers), status
+
+    # -- card assembly (main thread only) -------------------------------------
+
+    def _lines_from_snapshot(
+        self, snap: HomeSnapshot, cols: int
+    ) -> List[str]:
+        styles = STYLES
+        latest_rows: List[Row] = [
+            [(snap.height_text, styles.hi)],
+            [(snap.hash_text, styles.dim)],
+            [],
+            _pair("Discount Rate", snap.rate_text, LATEST_LABEL_WIDTH, styles),
+            _pair(
+                "Transactions",
+                snap.transactions_text,
+                LATEST_LABEL_WIDTH,
+                styles,
+            ),
+            _pair("Total Fees", snap.fees_text, LATEST_LABEL_WIDTH, styles),
+        ]
+        noun = "Account" if snap.accounts == 1 else "Accounts"
+        accounts_rows: List[Row] = [
+            [(f"{snap.accounts} {noun}", styles.inv_bold)],
+            [("on this node", styles.inv_muted)],
+        ]
+        storage_rows: List[Row] = [
+            _pair("Hot Storage", snap.hot_text, STORAGE_LABEL_WIDTH, styles),
+            _pair("Cold Storage", snap.cold_text, STORAGE_LABEL_WIDTH, styles),
+        ]
+        network_rows: List[Row] = [
+            [(snap.chain_text, styles.paper)],
+            _pair("Peers", snap.peers_text, NETWORK_LABEL_WIDTH, styles),
+            [(snap.status_text, styles.paper)],
+        ]
 
         if cols >= TWO_COLUMN_MIN:
             right_w = max(MIN_COLUMN, (cols - COLUMN_GAP) // 3)
@@ -179,83 +352,3 @@ class MenuPage(BasePage):
             lines.append("")
             lines.extend(card)
         return lines
-
-    @staticmethod
-    def _latest_rows(node, block, latest_hash) -> List[Row]:
-        styles = STYLES
-        if block is None:
-            height_text = "No block"
-            hash_text = ""
-            rate_text = PLACEHOLDER
-            tx_text = PLACEHOLDER
-            fee_text = PLACEHOLDER
-        else:
-            height_text = f"#{block.height:,}"
-            hash_text = short_hash(latest_hash)
-            rate_text = format_rate_percent(block_discount_rate(block, node))
-            tx_text = str(getattr(block, "transaction_count", PLACEHOLDER))
-            fee_text = format_fees(block)
-        return [
-            [(height_text, styles.hi)],
-            [(hash_text, styles.dim)],
-            [],
-            _pair("Discount Rate", rate_text, LATEST_LABEL_WIDTH, styles),
-            _pair("Transactions", tx_text, LATEST_LABEL_WIDTH, styles),
-            _pair("Total Fees", fee_text, LATEST_LABEL_WIDTH, styles),
-        ]
-
-    @staticmethod
-    def _accounts_rows(app) -> List[Row]:
-        styles = STYLES
-        count = len(load_accounts(getattr(app, "data_dir", None)))
-        noun = "Account" if count == 1 else "Accounts"
-        return [
-            [(f"{count} {noun}", styles.inv_bold)],
-            [("on this node", styles.inv_muted)],
-        ]
-
-    @staticmethod
-    def _storage_rows(node) -> List[Row]:
-        styles = STYLES
-        config = getattr(node, "config", None)
-        hot = getattr(node, "hot_storage_size", None) or 0
-        hot_limit = getattr(config, "hot_storage_limit", None)
-        cold = getattr(node, "cold_storage_size", None) or 0
-        cold_limit = getattr(config, "cold_storage_limit", None)
-
-        def usage(used, limit):
-            limit_text = (
-                format_bytes(limit) if limit is not None else "Not set"
-            )
-            return f"{format_bytes(used)} / {limit_text}"
-
-        return [
-            _pair(
-                "Hot Storage",
-                usage(hot, hot_limit),
-                STORAGE_LABEL_WIDTH,
-                styles,
-            ),
-            _pair(
-                "Cold Storage",
-                usage(cold, cold_limit),
-                STORAGE_LABEL_WIDTH,
-                styles,
-            ),
-        ]
-
-    @staticmethod
-    def _network_rows(node) -> List[Row]:
-        styles = STYLES
-        config = getattr(node, "config", None)
-        chain = getattr(config, "chain", None)
-        name = _network_name(chain) if chain else "No chain"
-        peers = len(getattr(node, "peers", None) or ())
-        status = (
-            "Connected" if getattr(node, "is_connected", False) else "Offline"
-        )
-        return [
-            [(f"\u25cf {name}", styles.paper)],
-            _pair("Peers", str(peers), NETWORK_LABEL_WIDTH, styles),
-            [(status, styles.paper)],
-        ]

@@ -30,8 +30,8 @@ class BuildCardTests(unittest.TestCase):
         self.assertEqual(len(lines), len(rows) + 4)
         for line in lines:
             self.assertEqual(len(visible(line)), 26)
-        self.assertEqual(visible(lines[0]), "╭" + "─" * 24 + "╮")
-        self.assertEqual(visible(lines[-1]), "╰" + "─" * 24 + "╯")
+        self.assertEqual(visible(lines[0]), "┌" + "─" * 24 + "┐")
+        self.assertEqual(visible(lines[-1]), "└" + "─" * 24 + "┘")
         self.assertEqual(visible(lines[1]), "│ LATEST BLOCK" + " " * 10 + " │")
         self.assertEqual(visible(lines[2]), "│" + " " * 24 + "│")
         self.assertEqual(
@@ -55,7 +55,7 @@ class BuildCardTests(unittest.TestCase):
         )
         self.assertEqual(len(visible(lines[3])), 26)
 
-    def test_inverted_card_is_a_solid_cream_tile(self):
+    def test_inverted_card_is_a_flat_cream_rectangle(self):
         lines = build_card(
             20,
             "ACCOUNTS",
@@ -70,21 +70,16 @@ class BuildCardTests(unittest.TestCase):
         for line in lines:
             self.assertIn(self.styles.inv, line)
             self.assertEqual(len(visible(line)), 20)
-            for glyph in "╭╮╰╯─│":
+            for glyph in "╭╮╰╯─│┌┐└┘▗▖▝▘":
                 self.assertNotIn(glyph, visible(line))
         self.assertIn(self.styles.inv_bold + "ACCOUNTS", lines[1])
         self.assertIn(self.styles.inv_bold + "4 Accounts", lines[3])
         self.assertIn(self.styles.inv_muted + "on this node", lines[4])
-        # rounded corners: quadrant blocks carry only the inner quarter
-        self.assertEqual(visible(lines[0]), "\u2597" + " " * 18 + "\u2596")
-        self.assertEqual(visible(lines[-1]), "\u259d" + " " * 18 + "\u2598")
-        self.assertTrue(
-            lines[0].startswith(self.styles.fill + "\u2597")
-        )
-        self.assertIn(self.styles.inv, lines[0])
-        self.assertTrue(
-            lines[0].endswith(self.styles.fill + "\u2596" + "\x1b[0m")
-        )
+        # flat rectangle: top and bottom rows are full-width cream fill
+        self.assertEqual(visible(lines[0]), " " * 20)
+        self.assertEqual(visible(lines[-1]), " " * 20)
+        self.assertTrue(lines[0].startswith(self.styles.inv))
+        self.assertTrue(lines[0].endswith("\x1b[0m"))
         self.assertTrue(lines[1].startswith(self.styles.inv))
         self.assertTrue(lines[1].endswith("\x1b[0m"))
 

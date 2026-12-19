@@ -394,6 +394,13 @@ def shutdown_node(app: App) -> list[str]:
 
 def run_tui(*, data_dir: Path, configs: dict[str, Any], node: Node) -> int:
     app = App(data_dir=data_dir, configs=configs, node=node)
+    home_page = None
+    pages = getattr(app, "pages", None)
+    if isinstance(pages, dict):
+        candidate = pages.get("menu")
+        if hasattr(candidate, "start_refresher"):
+            home_page = candidate
+            home_page.start_refresher(app)
 
     sys.stdout.write(f"\033[?1049h\033[?25l")
     sys.stdout.flush()
@@ -438,6 +445,11 @@ def run_tui(*, data_dir: Path, configs: dict[str, Any], node: Node) -> int:
     finally:
         errors: list[str] = []
         try:
+            if home_page is not None:
+                try:
+                    home_page.stop_refresher()
+                except Exception:
+                    pass
             try:
                 if hasattr(app, "stop_latest_block_poller"):
                     app.stop_latest_block_poller()
