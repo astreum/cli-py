@@ -1,6 +1,8 @@
+import os
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -23,6 +25,14 @@ class DetectColorModeTests(unittest.TestCase):
     def test_plain_or_dumb_term_is_16(self):
         self.assertEqual(detect_color_mode({"TERM": "dumb"}), "16")
         self.assertEqual(detect_color_mode({}), "16")
+
+    def test_default_reads_the_process_environment(self):
+        with mock.patch.dict(os.environ, {"COLORTERM": "truecolor"}, clear=True):
+            self.assertEqual(detect_color_mode(), "true")
+        with mock.patch.dict(os.environ, {"TERM": "xterm-256color"}, clear=True):
+            self.assertEqual(detect_color_mode(), "256")
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(detect_color_mode(), "16")
 
 
 class StylesTests(unittest.TestCase):

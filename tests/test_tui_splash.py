@@ -65,6 +65,14 @@ class SplashLinesTests(unittest.TestCase):
         self.assertIsNone(build_splash_lines(60, 24))
         self.assertIsNone(build_splash_lines(80, 12))
 
+    def test_start_page_keeps_the_full_banner_at_exactly_banner_width(self):
+        lines = build_splash_lines(67, 24)
+        self.assert_full_frame(lines, 67, 24)
+        text = visible("\n".join(lines))
+        for banner_line in HEADER_LINES:
+            if banner_line:
+                self.assertIn(banner_line, text)
+
     def test_stop_page_shows_notice_and_credits(self):
         lines = build_stop_lines(80, 24)
         self.assert_full_frame(lines, 80, 24)

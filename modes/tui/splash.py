@@ -41,7 +41,7 @@ def _center(block: List[str], cols: int, rows: int) -> Optional[List[str]]:
     frame: List[str] = [" " * cols] * top
     for line in block:
         width = visible_width(line)
-        if width >= cols:
+        if width > cols:
             frame.append(line[:cols])
             continue
         left = max(0, (cols - width) // 2)

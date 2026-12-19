@@ -6,6 +6,7 @@ keep the interface usable on older or limited terminals.
 
 from __future__ import annotations
 
+import os
 from typing import Mapping, Optional
 
 RESET = "\x1b[0m"
@@ -30,7 +31,7 @@ def _bg(rgb: tuple[int, int, int]) -> str:
 
 def detect_color_mode(env: Optional[Mapping[str, str]] = None) -> str:
     """Return ``"true"``, ``"256"`` or ``"16"`` from terminal env vars."""
-    env = {} if env is None else env
+    env = os.environ if env is None else env
     colorterm = env.get("COLORTERM", "").lower()
     if colorterm in ("truecolor", "24bit") or env.get("WT_SESSION"):
         return "true"
