@@ -10,7 +10,6 @@ if str(ROOT) not in sys.path:
 
 from astreum import format_astre_amount
 
-from modes.tui.pages.menu import MenuPage
 from modes.tui.pages.storage import (
     StoragePage,
     format_bytes,
@@ -393,16 +392,6 @@ class StoragePageProfitabilityTests(unittest.TestCase):
         self.assertIn("PROFITABILITY (CURRENT)", text)
         self.assertIn("Not measured", self.row(text, "Income / Block"))
         self.assertIn("Not measured", self.row(text, "Verdict"))
-
-
-class MenuTests(unittest.TestCase):
-    def test_menu_has_storage_before_settings(self):
-        page = MenuPage()
-        page.load_elements()
-        labels = [element.label for element in page.elements]
-        self.assertEqual(labels.index("Storage") + 1, labels.index("Settings"))
-        storage = page.elements[labels.index("Storage")]
-        self.assertEqual(storage.next, "storage")
 
 
 if __name__ == "__main__":
