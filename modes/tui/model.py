@@ -11,6 +11,7 @@ from utils.config import (
     update_node_settings,
 )
 from utils.latest_block import start_latest_block_hash_poller
+from utils.session import SessionError, create_session
 from utils.tx_tracker import TransactionTracker, start_transaction_tracker
 from astreum import Node, validate_blockchain, verify_blockchain
 from astreum.communication.disconnect import disconnect_node
@@ -47,10 +48,21 @@ class App:
     focus_region: str = "main"
     rail_index: Optional[int] = None
 
-    def __init__(self, *, data_dir: Path, configs: dict[str, Any], node: Node) -> None:
+    def __init__(
+        self,
+        *,
+        data_dir: Path,
+        configs: dict[str, Any],
+        node: Node,
+        env_value: Optional[str] = None,
+    ) -> None:
         self.data_dir = data_dir
         self.configs = configs
         self.node = node
+        self.session = create_session(
+            data_dir, configs, node, env_value=env_value
+        )
+        self.session.channel("terminal")
         self.first_boot = consume_first_boot(self.data_dir)
         poll_interval = self.configs["cli"]["latest_block_hash_poll_interval"]
         self.stop_latest_block_poller = start_latest_block_hash_poller(
@@ -410,10 +422,25 @@ def shutdown_node(app: App) -> list[str]:
     return []
 
 
-def run_tui(*, data_dir: Path, configs: dict[str, Any], node: Node) -> int:
+def run_tui(
+    *,
+    data_dir: Path,
+    configs: dict[str, Any],
+    node: Node,
+    env_value: Optional[str] = None,
+) -> int:
     theme = str(configs.get("cli", {}).get("theme", DEFAULT_THEME))
     STYLES.apply_theme(theme)
-    app = App(data_dir=data_dir, configs=configs, node=node)
+    try:
+        app = App(
+            data_dir=data_dir,
+            configs=configs,
+            node=node,
+            env_value=env_value,
+        )
+    except SessionError as exc:
+        sys.stderr.write(f"error: {exc}\n")
+        return 1
     home_page = None
     pages = getattr(app, "pages", None)
     if isinstance(pages, dict):

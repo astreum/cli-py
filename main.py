@@ -63,6 +63,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="Enable the HTTP API server (default 127.0.0.1:52781)",
     )
     parser.add_argument(
+        "--env",
+        dest="env_value",
+        type=str,
+        default=None,
+        help="Base environment hash, path, or inline aex source",
+    )
+    parser.add_argument(
         "--node-default-seed",
         type=str,
         default=None,
@@ -200,7 +207,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     elif args.tui_mode:
         from modes.tui import run_tui
         
-        return run_tui(data_dir=data_dir, configs=configs, node=node)
+        return run_tui(
+            data_dir=data_dir,
+            configs=configs,
+            node=node,
+            env_value=args.env_value,
+        )
     
     elif args.eval_mode:
         from modes.evaluation.language import eval_lang
