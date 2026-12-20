@@ -83,6 +83,38 @@ class HintLineTests(unittest.TestCase):
             "Quit  [ENTER] Quit  [TAB] Back",
         )
 
+    def test_page_hint_overrides_generic_and_keeps_badge(self):
+        from types import SimpleNamespace
 
+        app = make_app(element=PageElement("Go", next="search"))
+        app.node = SimpleNamespace(
+            config=SimpleNamespace(chain="test"),
+            is_connected=True,
+            peers={"a": object()},
+        )
+        app.pages["p"].hint = lambda app: "custom hint"
+        line = build_hint_line(app, 100)
+        plain = visible(line)
+        self.assertTrue(plain.startswith("custom hint"))
+        self.assertTrue(plain.endswith("\u25cf testnet"))
+        self.assertEqual(len(plain), 100)
 
+    def test_page_hint_none_falls_back(self):
+        app = make_app(element=PageElement("Run", action=lambda app: None))
+        app.pages["p"].hint = lambda app: None
+        self.assertEqual(
+            visible(build_hint_line(app, 100)),
+            "[TAB] Focus  [ENTER] Run  [ESC] Back",
+        )
 
+    def test_page_hint_applies_while_input_focus(self):
+        app = make_app(input_focus=True, element=PageElement("Name", input=[""]))
+        app.pages["p"].hint = lambda app: "custom hint"
+        self.assertTrue(visible(build_hint_line(app, 100)).startswith("custom hint"))
+
+    def test_rail_focus_ignores_page_hint(self):
+        app = make_app(focus_region="rail", rail_index=5)
+        app.pages["p"].hint = lambda app: "custom hint"
+        self.assertTrue(
+            visible(build_hint_line(app, 100)).startswith("Settings  [ENTER] Open")
+        )

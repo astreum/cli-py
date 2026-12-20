@@ -38,6 +38,18 @@ def _build_hint_text(app, pane_cols: int) -> str:
             verb = "Quit" if item.view is None else "Open"
             return f"{item.label}  [ENTER] {verb}  [TAB] Back"[:pane_cols]
 
+    pages = getattr(app, "pages", None)
+    page = (
+        pages.get(getattr(app, "active_view", None))
+        if isinstance(pages, dict)
+        else None
+    )
+    hint_hook = getattr(page, "hint", None)
+    if callable(hint_hook):
+        page_hint = hint_hook(app)
+        if page_hint is not None:
+            return page_hint[:pane_cols]
+
     if getattr(app, "input_focus", None):
         return f"[TAB] Focus  [ENTER] Newline  [ESC] Done"[:pane_cols]
 

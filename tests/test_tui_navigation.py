@@ -214,10 +214,72 @@ class AppKeyTests(unittest.TestCase):
         self.assertEqual(calls, ["right", "left"])
         self.assertEqual(page.index, 0)
 
+    def test_handle_char_calls_page_handle_key_when_not_editing(self):
+        calls = []
+        element = PageElement("A", input=[""])
+        page = make_page([element])
+        page.handle_key = lambda app, key: calls.append((key, app))
+        app = make_app(page)
+        app.handle_char("B")
+        self.assertEqual(calls, [("B", app)])
+        self.assertEqual(element.input, [""])
 
+    def test_handle_char_editing_routes_to_element_not_handle_key(self):
+        calls = []
+        element = PageElement("Name", input=[""])
+        page = make_page([element])
+        page.handle_key = lambda app, key: calls.append((key, app))
+        app = make_app(page)
+        app.input_focus = True
+        app.handle_char("B")
+        self.assertEqual(element.input, ["B"])
+        self.assertEqual(calls, [])
 
+    def test_handle_char_in_rail_ignores_handle_key(self):
+        calls = []
+        page = make_page([PageElement("A")])
+        page.handle_key = lambda app, key: calls.append((key, app))
+        app = make_app(page)
+        app.focus_region = "rail"
+        app.input_focus = False
+        app.handle_char("B")
+        self.assertEqual(calls, [])
 
+    def test_up_down_calls_page_handle_vertical_hook(self):
+        calls = []
 
+        class VerticalPage(BasePage):
+            def __init__(self):
+                super().__init__(title="vertical")
+                self.elements = [PageElement("A"), PageElement("B")]
+                self.index = 0
+
+            def handle_vertical(self, direction):
+                calls.append(direction)
+                return True
+
+        page = VerticalPage()
+        app = make_app(page)
+        app.handle_special_key("A")
+        app.handle_special_key("B")
+        self.assertEqual(calls, ["up", "down"])
+        self.assertEqual(page.index, 0)
+        self.assertEqual(app.body_offset, 5)
+
+    def test_vertical_hook_false_falls_through(self):
+        class VerticalPage(BasePage):
+            def __init__(self):
+                super().__init__(title="vertical")
+                self.elements = [PageElement("A"), PageElement("B")]
+                self.index = 0
+
+            def handle_vertical(self, direction):
+                return False
+
+        page = VerticalPage()
+        app = make_app(page)
+        app.handle_special_key("B")
+        self.assertEqual(page.index, 1)
 
 
 if __name__ == "__main__":

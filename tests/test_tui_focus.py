@@ -109,7 +109,27 @@ class FocusTests(unittest.TestCase):
         app.handle_return()
         self.assertEqual((app.focus_region, app.active_view), ("main", "settings"))
 
+    def test_go_to_honors_auto_focus_input(self):
+        app = make_app()
+        app.pages["auto"] = BasePage(title="Auto")
+        app.pages["auto"].auto_focus_input = True
+        app.go_to("auto")
+        self.assertTrue(app.input_focus)
+        app.go_to("settings")
+        self.assertFalse(app.input_focus)
 
+    def test_go_to_passes_app_to_on_enter(self):
+        seen = []
+
+        class HookPage(BasePage):
+            def on_enter(self, app=None):
+                seen.append(app)
+
+        app = make_app()
+        page = HookPage(title="Hook")
+        app.pages["hook"] = page
+        app.go_to("hook")
+        self.assertEqual(seen, [app])
 
 
 if __name__ == "__main__":

@@ -16,7 +16,7 @@ class BasePage:
     def load_elements(self, *args, **kwargs):
         pass
 
-    def on_enter(self) -> None:
+    def on_enter(self, app=None) -> None:
         """Hook called when this page becomes the active view."""
 
     def has_selectable(self) -> bool:

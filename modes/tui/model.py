@@ -138,9 +138,12 @@ class App:
             page = pages.get(view) if isinstance(pages, dict) else None
             hook = getattr(page, "on_enter", None)
             if callable(hook):
-                hook()
+                hook(self)
         self.previous_view = previous
         self.active_view = view
+        pages = getattr(self, "pages", None)
+        page = pages.get(view) if isinstance(pages, dict) else None
+        self.input_focus = bool(getattr(page, "auto_focus_input", False))
         self.clear_flash()
 
     def _run_cli_startup_actions(self) -> None:
@@ -220,6 +223,10 @@ class App:
             page = self.pages[self.active_view]
             if direction in ("left", "right"):
                 hook = getattr(page, "handle_horizontal", None)
+                if callable(hook) and hook(direction):
+                    return
+            if direction in ("up", "down"):
+                hook = getattr(page, "handle_vertical", None)
                 if callable(hook) and hook(direction):
                     return
             forward = direction == "down"
@@ -308,6 +315,17 @@ class App:
     
     def handle_char(self, key):
         if not self.input_focus:
+            if getattr(self, "focus_region", "main") != "main":
+                return
+            pages = getattr(self, "pages", None)
+            page = (
+                pages.get(getattr(self, "active_view", None))
+                if isinstance(pages, dict)
+                else None
+            )
+            hook = getattr(page, "handle_key", None)
+            if callable(hook):
+                hook(self, key)
             return
 
         element = self.element_in_focus()

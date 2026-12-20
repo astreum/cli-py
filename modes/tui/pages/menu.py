@@ -225,7 +225,7 @@ class MenuPage(BasePage):
             self._lines_key = None
         self.elements = [self._card]
 
-    def on_enter(self) -> None:
+    def on_enter(self, app=None) -> None:
         """Advance the greeting when the user returns to Home."""
         self._heading = self._greeter.on_enter()
 
