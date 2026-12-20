@@ -1,6 +1,7 @@
 import re
 import sys
 import unittest
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -49,17 +50,6 @@ class FrameShapeTests(unittest.TestCase):
         frame = build_frame(app, 80, 24)
         self.assertEqual(len(frame.lines), 24)
         self.assertTrue(all(visible_width(line) == 80 for line in frame.lines))
-        # The divider sits at visible column 10; the active rail cell carries
-        # bold ANSI codes, so compare after stripping color (codes never
-        # change visible width). The bottom rule branches right from it.
-        expected = {22: "\u251c"}
-        expected.update({row: "\u2524" for row in range(2, 17, 2)})
-        self.assertTrue(
-            all(
-                visible(line)[10] == expected.get(i, "\u2502")
-                for i, line in enumerate(frame.lines)
-            )
-        )
 
     def test_active_rail_row_keeps_full_visible_width(self):
         app = make_app()
@@ -72,10 +62,20 @@ class FrameShapeTests(unittest.TestCase):
         frame = build_frame(app, 80, 24)
         self.assertEqual(frame.pane_top, 1)
         self.assertEqual(frame.pane_height, 21)
-        self.assertEqual(visible(frame.lines[22][13:]).strip("\u2500"), "")
-        hint = visible(frame.lines[23][13:])
+        hint = visible(frame.lines[23])[13:]
         self.assertTrue(hint.startswith("[TAB] Focus"))
         self.assertTrue(hint.rstrip().endswith("\u25cf testnet"))
+
+    def test_chrome_and_page_content_follow_theme(self):
+        from modes.tui.styles import STYLES
+
+        self.addCleanup(STYLES.apply_theme, "mono")
+        STYLES.apply_theme("paper", "true")
+        app = make_app()
+        frame = build_frame(app, 80, 24)
+        self.assertIn(STYLES.border, frame.lines[1])
+        self.assertIn(STYLES.muted, frame.lines[23])
+        self.assertIn(STYLES.text, frame.lines[23])
 
     def test_flash_is_row_zero(self):
         app = make_app()
@@ -83,18 +83,6 @@ class FrameShapeTests(unittest.TestCase):
         frame = build_frame(app, 80, 24)
         self.assertIn("hello", frame.lines[0])
         self.assertNotIn("hello", frame.lines[1])
-
-    def test_rail_marker_for_active_page(self):
-        app = make_app()
-        frame = build_frame(app, 80, 24)
-        self.assertIn("\x1b[1m", frame.lines[13])
-        self.assertTrue(visible(frame.lines[13]).startswith(" Settings \u2502"))
-
-    def test_rail_marker_absent_for_home(self):
-        app = make_app(view="menu")
-        app.pages["menu"].elements = [PageElement("M")]
-        frame = build_frame(app, 80, 24)
-        self.assertNotIn("\x1b[1m", "".join(frame.lines[r][:4] for r in range(8)))
 
     def test_guard_below_floor(self):
         app = make_app()
@@ -190,11 +178,13 @@ class FrameShapeTests(unittest.TestCase):
         page = MenuPage()
         app.pages["menu"] = page
         frame = build_frame(app, 100, 30)
-        self.assertEqual(page.title, "")
-        self.assertEqual(len(page.elements), 9)
+        self.assertEqual(page.title, "ASTREUM")
+        self.assertEqual(len(page.elements), 1)
         self.assertEqual(app.pane_cols, 87)
         self.assertEqual(app.window_rows, 30)
-        self.assertIn(visible(page.banner.lines[0]), visible("".join(frame.lines)))
+        text = visible("".join(frame.lines))
+        self.assertIn("LATEST BLOCK", text)
+        self.assertIn("ASTREUM", text)
 
     def test_cursor_hidden_below_a_tall_input(self):
         app = make_app(elements=[PageElement("Name", input=["x"] * 30)])

@@ -83,6 +83,7 @@ def load_config(data_dir: Path) -> dict[str, Any]:
         "on_startup_validate_blockchain": True,
         "on_startup_verify_blockchain": False,
         "latest_block_hash_poll_interval": 10.0,
+        "theme": "mono",
     }
     
     for k, v in default_cli_configs.items():
@@ -113,6 +114,45 @@ def save_config(data_dir: Path, config: dict[str, Any]) -> None:
     )
 
 
+def _update_settings_section(
+    data_dir: Path, section: str, values: dict[str, Any]
+) -> None:
+    """Set keys under ``section`` in `settings.json` and keep all other keys.
+
+    The new file is written to `settings.json.tmp` and then moved over
+    `settings.json`, so a failed write does not change the old file.
+
+    Args:
+        data_dir: The directory that holds `settings.json`.
+        section: The top-level settings section to update (``"node"`` or
+            ``"cli"``).
+        values: The keys to set.
+
+    Raises:
+        ValueError: The file is not valid JSON, or its root or its section
+            value is not a JSON object.
+        OSError: The file cannot be read or written.
+    """
+    settings_path = data_dir / SETTINGS_FILE_NAME
+    data: Any = {}
+    if settings_path.exists():
+        data = json.loads(settings_path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("settings.json must hold a JSON object")
+    target = data.setdefault(section, {})
+    if not isinstance(target, dict):
+        raise ValueError(f'settings.json "{section}" must be a JSON object')
+    target.update(values)
+
+    tmp_path = settings_path.with_name(SETTINGS_FILE_NAME + ".tmp")
+    try:
+        tmp_path.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
+        os.replace(tmp_path, settings_path)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
 def update_node_settings(data_dir: Path, values: dict[str, Any]) -> None:
     """Set keys under `node` in `settings.json` and keep all other keys.
 
@@ -128,24 +168,26 @@ def update_node_settings(data_dir: Path, values: dict[str, Any]) -> None:
             value is not a JSON object.
         OSError: The file cannot be read or written.
     """
-    settings_path = data_dir / SETTINGS_FILE_NAME
-    data: Any = {}
-    if settings_path.exists():
-        data = json.loads(settings_path.read_text(encoding="utf-8"))
-    if not isinstance(data, dict):
-        raise ValueError("settings.json must hold a JSON object")
-    node = data.setdefault("node", {})
-    if not isinstance(node, dict):
-        raise ValueError('settings.json "node" must be a JSON object')
-    node.update(values)
+    _update_settings_section(data_dir, "node", values)
 
-    tmp_path = settings_path.with_name(SETTINGS_FILE_NAME + ".tmp")
-    try:
-        tmp_path.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
-        os.replace(tmp_path, settings_path)
-    except BaseException:
-        tmp_path.unlink(missing_ok=True)
-        raise
+
+def update_cli_settings(data_dir: Path, values: dict[str, Any]) -> None:
+    """Set keys under `cli` in `settings.json` and keep all other keys.
+
+    The new file is written to `settings.json.tmp` and then moved over
+    `settings.json`, so a failed write does not change the old file.
+
+    Args:
+        data_dir: The directory that holds `settings.json`.
+        values: The `cli` keys to set.
+
+    Raises:
+        ValueError: The file is not valid JSON, or its root or its `cli`
+            value is not a JSON object.
+        OSError: The file cannot be read or written.
+    """
+    _update_settings_section(data_dir, "cli", values)
+
 
 def load_validator_private_key(
     configs: dict[str, Any],

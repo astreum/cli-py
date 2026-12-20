@@ -10,8 +10,10 @@ if str(ROOT) not in sys.path:
 from modes.tui.rail import (
     RAIL_ITEMS,
     build_rail_cells,
+    build_rail_rows,
     rail_index_for_view,
 )
+from modes.tui.styles import STYLES
 
 
 def visible(text):
@@ -22,56 +24,84 @@ class RailItemsTests(unittest.TestCase):
     def test_label_order(self):
         self.assertEqual(
             [item.label for item in RAIL_ITEMS],
-            ["Search", "Accounts", "New Acc", "New Tx", "Terminal", "Storage", "Settings", "Quit"],
+            [
+                "Home",
+                "Search",
+                "Accounts",
+                "Terminal",
+                "Storage",
+                "Settings",
+                "Quit",
+            ],
         )
 
     def test_views(self):
-        self.assertEqual(RAIL_ITEMS[0].view, "search")
-        self.assertIsNone(RAIL_ITEMS[7].view)
-        self.assertEqual(RAIL_ITEMS[7].label, "Quit")
+        self.assertEqual(RAIL_ITEMS[0].view, "menu")
+        self.assertEqual(RAIL_ITEMS[1].view, "search")
+        self.assertIsNone(RAIL_ITEMS[6].view)
+        self.assertEqual(RAIL_ITEMS[6].label, "Quit")
 
     def test_view_mapping(self):
-        self.assertEqual(rail_index_for_view("settings"), 6)
-        self.assertEqual(rail_index_for_view("block_search"), 0)
-        self.assertEqual(rail_index_for_view("account_search"), 0)
-        self.assertEqual(rail_index_for_view("transaction_search"), 0)
-        self.assertIsNone(rail_index_for_view("menu"))
+        self.assertEqual(rail_index_for_view("menu"), 0)
+        self.assertEqual(rail_index_for_view("storage"), 4)
+        self.assertEqual(rail_index_for_view("settings"), 5)
+        self.assertEqual(rail_index_for_view("block_search"), 1)
+        self.assertEqual(rail_index_for_view("account_search"), 1)
+        self.assertEqual(rail_index_for_view("transaction_search"), 1)
+        self.assertEqual(rail_index_for_view("account_detail"), 2)
         self.assertIsNone(rail_index_for_view("not_a_page"))
 
 
-class RailCellTests(unittest.TestCase):
-    def test_blank_after_last_item(self):
-        cells = build_rail_cells(10, active_index=None, focused_index=None)
-        self.assertEqual(len(cells), 10)
-        self.assertEqual(visible(cells[9]), " " * 10)
-
-    def test_active_is_bold(self):
-        cells = build_rail_cells(8, active_index=2, focused_index=None)
-        self.assertEqual(visible(cells[2]), " New Acc  ")
-        self.assertIn("\x1b[1m", cells[2])
-
-    def test_focused_is_reverse(self):
-        cells = build_rail_cells(8, active_index=2, focused_index=2)
-        self.assertIn("\x1b[7m", cells[2])
-        self.assertIn("\x1b[1m", cells[2])
-        self.assertEqual(visible(cells[2]), " New Acc  ")
-
+class RailStateTests(unittest.TestCase):
     def test_out_of_range_index_is_ignored(self):
-        cells = build_rail_cells(10, active_index=99, focused_index=-1)
-        self.assertEqual(visible(cells[0]), " Search   ")
-        self.assertEqual(visible(cells[7]), " Quit     ")
-        self.assertEqual(visible(cells[8]), " " * 10)
-        self.assertEqual(visible(cells[9]), " " * 10)
-        self.assertFalse(any("\x1b[" in cell for cell in cells))
+        cells = build_rail_cells(11, active_index=99, focused_index=-1)
+        plain = build_rail_cells(11, active_index=None, focused_index=None)
+        self.assertEqual(cells, plain)
+
+    def test_title_rule_hidden_when_home_is_active_even_if_focus_moves(self):
+        rows = build_rail_rows(24, active_index=0, focused_index=1)
+        self.assertEqual(visible(rows[1].cell).strip(), "")
+        self.assertFalse(rows[1].separator)
+        rows = build_rail_rows(24, active_index=5, focused_index=1)
+        self.assertTrue(rows[1].separator)
+        rows = build_rail_rows(18, active_index=0, focused_index=1)
+        self.assertEqual(visible(rows[1].cell).strip(), "")
+        self.assertFalse(rows[1].separator)
+
+    def test_selection_padding_and_neighbor_rules(self):
+        rows = build_rail_rows(24, active_index=1, focused_index=None)
+        self.assertIsNotNone(rows[5].divider)
+        self.assertIsNotNone(rows[6].divider)
+        self.assertIsNotNone(rows[7].divider)
+        self.assertTrue(rows[10].separator)
+        self.assertTrue(rows[13].separator)
+        self.assertTrue(rows[16].separator)
+        self.assertTrue(rows[19].separator)
+
+    def test_quit_bottom_rule_is_hidden_under_quit_selection(self):
+        rows = build_rail_rows(24, active_index=0, focused_index=6)
+        self.assertIsNotNone(rows[22].divider)
+        self.assertFalse(rows[22].separator)
+
+    def test_rail_chrome_follows_theme(self):
+        self.addCleanup(STYLES.apply_theme, "mono")
+        STYLES.apply_theme("paper", "true")
+        rows = build_rail_rows(19, active_index=5, focused_index=None)
+        self.assertIn(STYLES.heading, rows[0].cell)
+        self.assertIn(STYLES.border, rows[1].cell)
+        self.assertIn(STYLES.text, rows[2].cell)
 
 
 class RailWidthTests(unittest.TestCase):
     def test_width_follows_the_longest_label(self):
-        from modes.tui.rail import CELL_WIDTH, RAIL_WIDTH
+        from modes.tui.rail import CELL_WIDTH
 
-        self.assertEqual(CELL_WIDTH, 10)
-        self.assertEqual(RAIL_WIDTH, 11)
-        self.assertTrue(all(len(visible(cell)) == CELL_WIDTH for cell in build_rail_cells(17, None, None)))
+        self.assertTrue(
+            all(
+                len(visible(cell)) == CELL_WIDTH
+                for cell in build_rail_cells(19, None, None)
+            )
+        )
 
 
 if __name__ == "__main__":

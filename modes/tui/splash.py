@@ -30,7 +30,7 @@ Builder = Callable[[int, int], Optional[List[str]]]
 
 def _banner(styles: Styles) -> List[str]:
     return [
-        f"{styles.hi}{line}{RESET}" if line else "" for line in HEADER_LINES
+        f"{styles.heading}{line}{RESET}" if line else "" for line in HEADER_LINES
     ]
 
 
@@ -59,8 +59,8 @@ def build_splash_lines(
     block.extend(
         [
             "",
-            f"{styles.dim}{COPYRIGHT}{RESET}",
-            f"{styles.paper}{AUTHOR}{RESET}",
+            f"{styles.muted}{COPYRIGHT}{RESET}",
+            f"{styles.text}{AUTHOR}{RESET}",
         ]
     )
     return _center(block, cols, rows)
@@ -74,10 +74,10 @@ def build_stop_lines(
     block.extend(
         [
             "",
-            f"{styles.paper_bold}{STOP_NOTICE}{RESET}",
+            f"{styles.text_bold}{STOP_NOTICE}{RESET}",
             "",
-            f"{styles.dim}{COPYRIGHT}{RESET}",
-            f"{styles.paper}{AUTHOR}{RESET}",
+            f"{styles.muted}{COPYRIGHT}{RESET}",
+            f"{styles.text}{AUTHOR}{RESET}",
         ]
     )
     return _center(block, cols, rows)

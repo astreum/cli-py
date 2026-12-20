@@ -3,8 +3,9 @@ from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
 from .bars import build_hint_line
-from .rail import DASH_CELL, RAIL_WIDTH, build_rail_cells, rail_index_for_view
+from .rail import RAIL_WIDTH, build_rail_rows, rail_index_for_view
 from .render import build_flash_line
+from .styles import RESET, STYLES
 
 MIN_COLS = 32
 MIN_ROWS = 8
@@ -18,7 +19,6 @@ LEFT_JOIN = "\u2524"
 CROSS = "\u253c"
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
-RESET = "\x1b[0m"
 
 
 @dataclass
@@ -92,7 +92,7 @@ def build_frame(app, cols: int, rows: int) -> Frame:
         lines = [" " * cols] * rows
         center = rows // 2
         if 0 <= center < rows:
-            lines[center] = notice.center(cols)[:cols]
+            lines[center] = f"{STYLES.heading}{notice.center(cols)[:cols]}{RESET}"
         app.pane_top = 0
         app.pane_height = 0
         app.content_height = 0
@@ -123,27 +123,32 @@ def build_frame(app, cols: int, rows: int) -> Frame:
         index = app.body_offset + i
         line = content[index] if index < len(content) else ""
         pane_rows.append(fit_visible(line, pane_cols))
-    pane_rows.append(RULE * (pane_cols + PANE_PAD))
+    pane_rows.append(f"{STYLES.border}{RULE * (pane_cols + PANE_PAD)}{RESET}")
     hint = build_hint_line(app, pane_cols)
     pane_rows.append(fit_visible(hint, pane_cols))
 
     active_index = rail_index_for_view(app.active_view)
     focused_index = app.rail_index if app.focus_region == "rail" else None
-    rail_cells = build_rail_cells(rows, active_index, focused_index)
+    rail_rows = build_rail_rows(rows, active_index, focused_index)
 
     rule_rows = {1 + pane_height}
     lines = []
     for r in range(rows):
-        cell = rail_cells[r]
-        separator = cell == DASH_CELL
-        if r in rule_rows and separator:
-            divider = CROSS
-        elif r in rule_rows:
-            divider = JUNCTION
-        elif separator:
-            divider = LEFT_JOIN
+        rail_row = rail_rows[r]
+        cell = rail_row.cell
+        separator = rail_row.separator
+        if rail_row.divider is not None:
+            divider = rail_row.divider
         else:
-            divider = DIVIDER
+            if r in rule_rows and separator:
+                glyph = CROSS
+            elif r in rule_rows:
+                glyph = JUNCTION
+            elif separator:
+                glyph = LEFT_JOIN
+            else:
+                glyph = DIVIDER
+            divider = f"{STYLES.border}{glyph}{RESET}"
         pad = "" if r in rule_rows else " " * PANE_PAD
         lines.append(cell + divider + pad + pane_rows[r])
 

@@ -19,6 +19,7 @@ from modes.tui.keys import MAX_SEQUENCE, parse_key
 from modes.tui.rail import RAIL_ITEMS, rail_index_for_view
 from modes.tui.render import FLASH_STYLES, render_app
 from modes.tui.splash import show_start_screen, show_stop_screen
+from modes.tui.styles import DEFAULT_THEME, STYLES
 from modes.tui.pages.accounts.create import AccountCreatePage
 from modes.tui.pages.accounts.list import AccountListPage
 from modes.tui.pages.account_find import AccountSearchPage
@@ -210,9 +211,17 @@ class App:
                         max_offset = max(0, self.content_height - self.pane_height)
                         if self.body_offset < max_offset:
                             self.body_offset += 1
-                elif self._scroll_inside_focused(direction):
-                    return
-                page.navigate(forward=forward)
+                else:
+                    if self._scroll_inside_focused(direction):
+                        return
+                    previous_index = page.index
+                    page.navigate(forward=forward)
+                    if (
+                        direction == "up"
+                        and page.index == previous_index
+                        and self.body_offset > 0
+                    ):
+                        self.body_offset -= 1
                 return
 
     def _scroll_inside_focused(self, direction: str) -> bool:
@@ -393,6 +402,8 @@ def shutdown_node(app: App) -> list[str]:
 
 
 def run_tui(*, data_dir: Path, configs: dict[str, Any], node: Node) -> int:
+    theme = str(configs.get("cli", {}).get("theme", DEFAULT_THEME))
+    STYLES.apply_theme(theme)
     app = App(data_dir=data_dir, configs=configs, node=node)
     home_page = None
     pages = getattr(app, "pages", None)

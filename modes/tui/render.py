@@ -2,18 +2,25 @@ import os
 import sys
 from typing import List, Optional, Tuple
 
+from .styles import RESET, STYLES
+
 CURSOR_STYLE = "\x1b[47m\x1b[30m"
-CURSOR_RESET = "\x1b[0m"
+CURSOR_RESET = RESET
 
 FLASH_STYLES = {
-    "info": "",
-    "success": "\x1b[32m",
-    "error": "\x1b[31m",
-    "busy": "\x1b[33m",
+    "info": "text",
+    "success": "success",
+    "error": "error",
+    "busy": "busy",
 }
-FLASH_RESET = "\x1b[0m"
+FLASH_RESET = RESET
 
 FALLBACK_SIZE = (128, 64)
+
+
+def _flash_style(level: str) -> str:
+    token = FLASH_STYLES[level]
+    return getattr(STYLES, token) if token else ""
 
 
 def build_flash_line(text: Optional[str], level: str, width: int) -> str:
@@ -22,7 +29,7 @@ def build_flash_line(text: Optional[str], level: str, width: int) -> str:
         return ""
     text = text.replace("\n", " ")
     suffix = "\u2026" if level == "busy" else ""
-    style = FLASH_STYLES[level]
+    style = _flash_style(level)
     overhead = len(style) + len(FLASH_RESET)
     if not style or width - overhead < 1:
         return f"{text}{suffix}"[:width]
@@ -47,14 +54,24 @@ def apply_cursor_overlay(line: str, col: int, width: int) -> str:
         return line
 
     out: List[str] = []
+    active_style: List[str] = []
     visible = 0
+
+    def remember(sequence: str) -> None:
+        if sequence in ("\x1b[0m", "\x1b[m"):
+            active_style.clear()
+        else:
+            active_style.append(sequence)
+
     index = 0
     length = len(line)
 
     while index < length and visible < col:
         match = ANSI_RE.match(line, index)
         if match is not None:
-            out.append(match.group())
+            sequence = match.group()
+            out.append(sequence)
+            remember(sequence)
             index = match.end()
         else:
             out.append(line[index])
@@ -69,12 +86,15 @@ def apply_cursor_overlay(line: str, col: int, width: int) -> str:
         match = ANSI_RE.match(line, index)
         if match is None:
             break
-        out.append(match.group())
+        sequence = match.group()
+        out.append(sequence)
+        remember(sequence)
         index = match.end()
 
     char = line[index] if index < length else " "
-    out.append(f"{CURSOR_STYLE}{char}{CURSOR_RESET}")
-    if index < length:
+    out.append(f"{STYLES.cursor}{char}{CURSOR_RESET}")
+    if index + 1 < length:
+        out.extend(active_style)
         out.append(line[index + 1:])
     return "".join(out)
 

@@ -174,10 +174,10 @@ class MenuPageTests(unittest.TestCase):
     def test_accounts_card_is_inverted_cream(self):
         _, lines = self.render()
         account_line = next(line for line in lines if "4 Accounts" in visible(line))
-        self.assertIn(STYLES.inv, account_line)
-        self.assertIn(STYLES.inv_bold + "4 Accounts", account_line)
+        self.assertIn(STYLES.selection, account_line)
+        self.assertIn(STYLES.selection_bold + "4 Accounts", account_line)
         footnote = next(line for line in lines if "on this node" in visible(line))
-        self.assertIn(STYLES.inv_muted + "on this node", footnote)
+        self.assertIn(STYLES.selection_muted + "on this node", footnote)
 
     def test_storage_card_shows_usage(self):
         text = self.text()

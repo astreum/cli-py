@@ -1,7 +1,9 @@
-"""Warm paper-cream palette inspired by the Cyberspace screenshots.
+"""Semantic monochrome styles with selectable themes.
 
-Truecolor SGR codes are the primary output; 256-colour and 16-colour modes
-keep the interface usable on older or limited terminals.
+Pages look up semantic roles (``text``, ``muted``, ``heading``, ``selection``)
+instead of raw colours. The default ``mono`` theme uses only standard ANSI
+colours, so it inherits the terminal palette. The ``paper`` theme keeps the
+warm cream palette and falls back to 256/16-colour codes when needed.
 """
 
 from __future__ import annotations
@@ -10,15 +12,8 @@ import os
 from typing import Mapping, Optional
 
 RESET = "\x1b[0m"
-
-PAPER_RGB = (232, 224, 192)
-HI_RGB = (251, 251, 222)
-MUTED_RGB = (160, 152, 128)
-DIM_RGB = (110, 105, 92)
-BORDER_RGB = (58, 56, 48)
-INV_FG_RGB = (10, 10, 10)
-INV_BG_RGB = (236, 228, 192)
-INV_MUTED_RGB = (74, 70, 56)
+DEFAULT_THEME = "mono"
+THEMES = ("mono", "paper")
 
 
 def _fg(rgb: tuple[int, int, int]) -> str:
@@ -50,48 +45,96 @@ def detect_color_mode(env: Optional[Mapping[str, str]] = None) -> str:
     return "16"
 
 
+def _mono_palette() -> dict[str, str]:
+    return {
+        "text": "\x1b[97m",
+        "text_bold": "\x1b[1;97m",
+        "heading": "\x1b[1;97m",
+        "muted": "\x1b[90m",
+        "border": "\x1b[90m",
+        "selection": "\x1b[30;107m",
+        "selection_bold": "\x1b[1;30;107m",
+        "selection_muted": "\x1b[90;107m",
+        "success": "\x1b[32m",
+        "error": "\x1b[31m",
+        "busy": "\x1b[33m",
+        "cursor": "\x1b[47m\x1b[30m",
+    }
+
+
+def _paper_palette(mode: str) -> dict[str, str]:
+    if mode == "true":
+        paper = _fg((232, 224, 192))
+        inv = _fg((10, 10, 10)) + _bg((236, 228, 192))
+        return {
+            "text": paper,
+            "text_bold": "\x1b[1m" + paper,
+            "heading": "\x1b[1;38;2;251;251;222m",
+            "muted": _fg((160, 152, 128)),
+            "border": _fg((58, 56, 48)),
+            "selection": inv,
+            "selection_bold": "\x1b[1m" + inv,
+            "selection_muted": _fg((74, 70, 56)) + _bg((236, 228, 192)),
+            "success": "\x1b[32m",
+            "error": "\x1b[31m",
+            "busy": "\x1b[33m",
+            "cursor": inv,
+        }
+    if mode == "256":
+        return {
+            "text": "\x1b[38;5;187m",
+            "text_bold": "\x1b[1;38;5;187m",
+            "heading": "\x1b[1;38;5;230m",
+            "muted": "\x1b[38;5;144m",
+            "border": "\x1b[38;5;238m",
+            "selection": "\x1b[30;48;5;230m",
+            "selection_bold": "\x1b[1;30;48;5;230m",
+            "selection_muted": "\x1b[90;48;5;230m",
+            "success": "\x1b[32m",
+            "error": "\x1b[31m",
+            "busy": "\x1b[33m",
+            "cursor": "\x1b[30;48;5;230m",
+        }
+    return {
+        "text": "\x1b[97m",
+        "text_bold": "\x1b[1;97m",
+        "heading": "\x1b[1;97m",
+        "muted": "\x1b[90m",
+        "border": "\x1b[90m",
+        "selection": "\x1b[30;107m",
+        "selection_bold": "\x1b[1;30;107m",
+        "selection_muted": "\x1b[90;107m",
+        "success": "\x1b[32m",
+        "error": "\x1b[31m",
+        "busy": "\x1b[33m",
+        "cursor": "\x1b[47m\x1b[30m",
+    }
+
+
 class Styles:
-    """SGR style strings for one colour mode."""
+    """SGR style strings for one theme (and colour mode for ``paper``)."""
 
-    def __init__(self, mode: str = "true") -> None:
-        if mode not in ("true", "256", "16"):
-            raise ValueError(f"Unknown colour mode: {mode}")
-        self.mode = mode
+    def __init__(self, theme: str = DEFAULT_THEME, mode: Optional[str] = None) -> None:
         self.reset = RESET
+        self.revision = 0
+        self.apply_theme(theme, mode)
 
-        if mode == "true":
-            self.paper = _fg(PAPER_RGB)
-            self.paper_bold = "\x1b[1m" + self.paper
-            self.hi = f"\x1b[1;38;2;{HI_RGB[0]};{HI_RGB[1]};{HI_RGB[2]}m"
-            self.hi_bold = self.hi
-            self.muted = _fg(MUTED_RGB)
-            self.dim = _fg(DIM_RGB)
-            self.border = _fg(BORDER_RGB)
-            self.inv = _fg(INV_FG_RGB) + _bg(INV_BG_RGB)
-            self.inv_bold = "\x1b[1m" + self.inv
-            self.inv_muted = _fg(INV_MUTED_RGB) + _bg(INV_BG_RGB)
-        elif mode == "256":
-            self.paper = "\x1b[38;5;187m"
-            self.paper_bold = "\x1b[1m" + self.paper
-            self.hi = "\x1b[1;38;5;230m"
-            self.hi_bold = self.hi
-            self.muted = "\x1b[38;5;144m"
-            self.dim = "\x1b[38;5;242m"
-            self.border = "\x1b[38;5;238m"
-            self.inv = "\x1b[30;48;5;230m"
-            self.inv_bold = "\x1b[1;30;48;5;230m"
-            self.inv_muted = "\x1b[90;48;5;230m"
+    def apply_theme(self, theme: str = DEFAULT_THEME, mode: Optional[str] = None) -> None:
+        if theme not in THEMES:
+            theme = DEFAULT_THEME
+        if theme == "paper":
+            next_mode = detect_color_mode() if mode is None else mode
+            if next_mode not in ("true", "256", "16"):
+                raise ValueError(f"Unknown colour mode: {next_mode}")
+            palette = _paper_palette(next_mode)
         else:
-            self.paper = "\x1b[97m"
-            self.paper_bold = "\x1b[1;97m"
-            self.hi = "\x1b[1;97m"
-            self.hi_bold = self.hi
-            self.muted = "\x1b[37m"
-            self.dim = "\x1b[90m"
-            self.border = "\x1b[90m"
-            self.inv = "\x1b[30;107m"
-            self.inv_bold = "\x1b[1;30;107m"
-            self.inv_muted = "\x1b[90;107m"
+            next_mode = "mono"
+            palette = _mono_palette()
+        self.theme = theme
+        self.mode = next_mode
+        for name, value in palette.items():
+            setattr(self, name, value)
+        self.revision += 1
 
 
-STYLES = Styles(detect_color_mode())
+STYLES = Styles()

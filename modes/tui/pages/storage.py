@@ -7,6 +7,7 @@ from astreum.storage.workers.claim_schedule import claim_cost, profit_floor
 
 from ..base import BasePage
 from ..element import PageElement
+from ..styles import RESET, STYLES
 
 LABEL_WIDTH = 21
 TRACKING_OFF = "Tracking is off."
@@ -47,7 +48,10 @@ class _TextElement(PageElement):
         super().__init__(label="", body=text, enabled=False)
 
     def render(self, focus: bool = False) -> List[str]:
-        return [f"  {line}" for line in self.body.split("\n")]
+        return [
+            f"  {STYLES.text}{line}{RESET}" if line else "  "
+            for line in self.body.split("\n")
+        ]
 
 
 class StoragePage(BasePage):

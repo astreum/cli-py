@@ -1,6 +1,8 @@
 
 from typing import Any, Callable, List, Optional, Tuple, Union
 
+from .styles import RESET, STYLES
+
 
 class PageElement:
     def __init__(
@@ -49,29 +51,36 @@ class PageElement:
         self.selected = (self.selected + 1) % len(self.options)
 
     def render(self, focus: bool = False) -> List[str]:
+        styles = STYLES
         if self.header:
-            return [f"\x1b[1m{self.label}\x1b[0m"]
+            return [f"{styles.heading}{self.label}{RESET}"]
 
         enabled = self.is_enabled
-        prefix = "> " if focus and enabled else "  "
-        label = self.label if enabled else f"\x1b[2m{self.label}\x1b[0m"
+        if enabled:
+            prefix = "> " if focus else "  "
+            label_style = styles.heading if focus else styles.text
+            first = f"{label_style}{prefix}{self.label}{RESET}"
+        else:
+            first = f"  {styles.muted}{self.label}{RESET}"
 
         if self.options:
+            choices_style = styles.heading if focus and enabled else styles.text
             choices = "  ".join(
                 f"[{'x' if i == self.selected else ' '}] {name}"
                 for i, name in enumerate(self.options)
             )
-            lines: List[str] = [f"{prefix}{label}", f"  {choices}"]
+            lines: List[str] = [first, f"  {choices_style}{choices}{RESET}"]
         else:
-            lines = [f"{prefix}{label}"]
+            lines = [first]
 
         if self.input:
+            input_style = styles.heading if focus and enabled else styles.text
             for line in self.input:
-                lines.append(f"  {line}")
+                lines.append(f"  {input_style}{line}{RESET}")
 
         if self.body:
             for line in self.body.split("\n"):
-                lines.append(f"  {line}")
+                lines.append(f"  {styles.text}{line}{RESET}")
 
         return lines
 

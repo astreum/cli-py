@@ -1,3 +1,4 @@
+import re
 import sys
 import unittest
 from fractions import Fraction
@@ -15,7 +16,12 @@ from modes.tui.pages.storage import (
     format_bytes,
     format_discount_rate,
 )
+from modes.tui.styles import STYLES
 from utils.tx_tracker import ClaimStats
+
+
+def visible(text):
+    return re.sub(r"\x1b\[[0-9;]*m", "", text)
 
 
 class FakeTracker:
@@ -46,7 +52,8 @@ def provider_node():
 def page_text(app):
     page = StoragePage()
     page.load_elements(app=app)
-    return page, "\n".join(line for element in page.elements for line in element.render())
+    raw = "\n".join(line for element in page.elements for line in element.render())
+    return page, visible(raw)
 
 
 class FormatBytesTests(unittest.TestCase):
@@ -180,8 +187,20 @@ class StoragePageTests(unittest.TestCase):
         page, _ = page_text(self.app)
         self.app.tx_tracker.value = ClaimStats(sent=42)
         page.load_elements(app=self.app)
-        text = "\n".join(line for element in page.elements for line in element.render())
+        text = visible(
+            "\n".join(line for element in page.elements for line in element.render())
+        )
         self.assertTrue(self.row(text, "Sent").rstrip().endswith("42"))
+
+    def test_body_rows_use_theme_text_token(self):
+        page, _ = page_text(self.app)
+        rendered = "\n".join(
+            line
+            for element in page.elements
+            if element.body is not None
+            for line in element.render()
+        )
+        self.assertIn(STYLES.text, rendered)
 
     def test_page_has_no_selectable_element(self):
         page, _ = page_text(self.app)
@@ -220,7 +239,9 @@ class StoragePageIndexTests(unittest.TestCase):
         page.load_elements(app=self.app)
         self.app.node.latest_block = None
         page.load_elements(app=self.app)
-        text = "\n".join(line for element in page.elements for line in element.render())
+        text = visible(
+            "\n".join(line for element in page.elements for line in element.render())
+        )
         self.assertTrue(self.row(text, "Latest Block").rstrip().endswith("#12157"))
 
     def test_index_section_comes_after_claim_worker(self):

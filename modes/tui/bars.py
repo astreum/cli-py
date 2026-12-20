@@ -1,10 +1,8 @@
 from .rail import RAIL_ITEMS
+from .styles import RESET, STYLES
 
 SEP = "  "
 DOT = "\u25cf"
-GREEN = "\x1b[32m"
-RED = "\x1b[31m"
-RESET = "\x1b[0m"
 
 
 def _network_name(chain) -> str:
@@ -23,8 +21,9 @@ def build_network_badge(node) -> str:
 
     is_connected = bool(getattr(node, "is_connected", False))
     peers = getattr(node, "peers", None)
-    color = GREEN if is_connected and bool(peers) else RED
-    return f"{color}{DOT}{RESET} {_network_name(chain)}"
+    color = STYLES.success if is_connected and bool(peers) else STYLES.error
+    name = _network_name(chain)
+    return f"{color}{DOT}{RESET} {STYLES.text}{name}{RESET}"
 
 
 def _build_hint_text(app, pane_cols: int) -> str:
@@ -65,7 +64,8 @@ def build_hint_line(app, pane_cols: int) -> str:
     """Build the bottom line: key hints left, network badge right."""
     badge = build_network_badge(getattr(app, "node", None))
     if not badge:
-        return _build_hint_text(app, pane_cols)
+        hint = _build_hint_text(app, pane_cols)
+        return f"{STYLES.muted}{hint}{RESET}" if hint else ""
 
     chain = getattr(getattr(app.node, "config", None), "chain", "")
     badge_width = len(_network_name(chain)) + 2
@@ -74,4 +74,5 @@ def build_hint_line(app, pane_cols: int) -> str:
     hint_cols = max(0, pane_cols - badge_width - len(SEP))
     hint = _build_hint_text(app, hint_cols)
     gap = max(0, pane_cols - len(hint) - badge_width)
-    return f"{hint}{' ' * gap}{badge}"
+    styled_hint = f"{STYLES.muted}{hint}{RESET}" if hint else ""
+    return f"{styled_hint}{' ' * gap}{badge}"

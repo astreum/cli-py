@@ -38,7 +38,7 @@ HOME_REFRESH_SECONDS = 2.0
 
 
 def short_hash(value: Any) -> str:
-    """Return ``0x`` + first 6 hex + ``…`` + last 4 hex of a hash."""
+    """Return ``0x`` + first 6 hex + ``â€¦`` + last 4 hex of a hash."""
     if value is None:
         return ""
     if isinstance(value, (bytes, bytearray)):
@@ -109,7 +109,7 @@ def _pair(
 ) -> Row:
     return [
         (label.ljust(label_width) + "  ", styles.muted),
-        (value, styles.paper),
+        (value, styles.text),
     ]
 
 
@@ -216,7 +216,7 @@ class MenuPage(BasePage):
     def render_with_cursor(self, cursor_active: bool = False):
         lines, cursor = super().render_with_cursor(cursor_active)
         if lines and self.title:
-            lines[0] = f"{STYLES.hi}{self.title}{RESET}"
+            lines[0] = f"{STYLES.heading}{self.title}{RESET}"
         return lines, cursor
 
     # -- data collection (worker thread, or synchronous without a thread) -----
@@ -301,8 +301,8 @@ class MenuPage(BasePage):
     ) -> List[str]:
         styles = STYLES
         latest_rows: List[Row] = [
-            [(snap.height_text, styles.hi)],
-            [(snap.hash_text, styles.dim)],
+            [(snap.height_text, styles.heading)],
+            [(snap.hash_text, styles.muted)],
             [],
             _pair("Discount Rate", snap.rate_text, LATEST_LABEL_WIDTH, styles),
             _pair(
@@ -315,17 +315,17 @@ class MenuPage(BasePage):
         ]
         noun = "Account" if snap.accounts == 1 else "Accounts"
         accounts_rows: List[Row] = [
-            [(f"{snap.accounts} {noun}", styles.inv_bold)],
-            [("on this node", styles.inv_muted)],
+            [(f"{snap.accounts} {noun}", styles.selection_bold)],
+            [("on this node", styles.selection_muted)],
         ]
         storage_rows: List[Row] = [
             _pair("Hot Storage", snap.hot_text, STORAGE_LABEL_WIDTH, styles),
             _pair("Cold Storage", snap.cold_text, STORAGE_LABEL_WIDTH, styles),
         ]
         network_rows: List[Row] = [
-            [(snap.chain_text, styles.paper)],
+            [(snap.chain_text, styles.text)],
             _pair("Peers", snap.peers_text, NETWORK_LABEL_WIDTH, styles),
-            [(snap.status_text, styles.paper)],
+            [(snap.status_text, styles.text)],
         ]
 
         if cols >= TWO_COLUMN_MIN:

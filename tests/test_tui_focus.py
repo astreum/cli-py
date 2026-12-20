@@ -45,7 +45,7 @@ class FocusTests(unittest.TestCase):
     def test_entering_rail_lands_on_the_active_page(self):
         app = make_app(view="settings")
         app.toggle_focus()
-        self.assertEqual(app.rail_index, 6)
+        self.assertEqual(app.rail_index, 5)
 
     def test_entering_rail_clears_input_focus(self):
         app = make_app()
@@ -57,7 +57,7 @@ class FocusTests(unittest.TestCase):
         app = make_app()
         app.toggle_focus()
         app.move_rail(-1)
-        self.assertEqual(app.rail_index, 7)
+        self.assertEqual(app.rail_index, 6)
         app.move_rail(1)
         self.assertEqual(app.rail_index, 0)
 
@@ -88,7 +88,7 @@ class FocusTests(unittest.TestCase):
     def test_rail_enter_opens_and_returns_focus(self):
         app = make_app(view="settings")
         app.toggle_focus()
-        app.rail_index = 4
+        app.rail_index = 3
         app.handle_enter()
         self.assertEqual(
             (app.active_view, app.previous_view, app.focus_region),
@@ -98,7 +98,7 @@ class FocusTests(unittest.TestCase):
     def test_rail_quit_sets_exit(self):
         app = make_app()
         app.toggle_focus()
-        app.rail_index = 7
+        app.rail_index = 6
         app.handle_enter()
         self.assertTrue(app.should_exit)
 
@@ -108,6 +108,8 @@ class FocusTests(unittest.TestCase):
         app.rail_index = 4
         app.handle_return()
         self.assertEqual((app.focus_region, app.active_view), ("main", "settings"))
+
+
 
 
 if __name__ == "__main__":

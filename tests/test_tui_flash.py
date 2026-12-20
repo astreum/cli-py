@@ -16,6 +16,7 @@ from modes.tui.element import PageElement
 from modes.tui.model import App
 from modes.tui.pages.accounts.create import AccountCreatePage
 from modes.tui.render import build_flash_line, render_app
+from modes.tui.styles import RESET, STYLES
 
 
 def make_page(elements, title="t"):
@@ -58,7 +59,10 @@ class FlashLineTests(unittest.TestCase):
         self.assertEqual(build_flash_line("", "error", 80), "")
 
     def test_levels(self):
-        self.assertEqual(build_flash_line("hi", "info", 80), "hi")
+        self.assertEqual(
+            build_flash_line("hi", "info", 80),
+            f"{STYLES.text}hi{RESET}",
+        )
         self.assertEqual(build_flash_line("ok", "success", 80), "\x1b[32mok\x1b[0m")
         self.assertEqual(build_flash_line("bad", "error", 80), "\x1b[31mbad\x1b[0m")
         self.assertEqual(
@@ -73,7 +77,10 @@ class FlashLineTests(unittest.TestCase):
         )
 
     def test_newline_becomes_space(self):
-        self.assertEqual(build_flash_line("a\nb", "info", 80), "a b")
+        self.assertEqual(
+            build_flash_line("a\nb", "info", 80),
+            f"{STYLES.text}a b{RESET}",
+        )
 
     def test_long_text_fits_width_and_ends_with_reset(self):
         line = build_flash_line("x" * 100, "error", 20)

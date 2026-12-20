@@ -1,4 +1,4 @@
-"""Rounded card boxes in the Cyberspace palette."""
+"""Monochrome cards, strips and shared styled-segment composition."""
 
 from __future__ import annotations
 
@@ -17,8 +17,13 @@ HORIZONTAL = "\u2500"
 VERTICAL = "\u2502"
 
 
-def _render_segments(segments: Row, width: int) -> Tuple[str, int]:
-    """Compose styled segments up to ``width`` visible columns."""
+def render_segments(segments: Row, width: int) -> Tuple[str, int]:
+    """Compose styled segments up to ``width`` visible columns.
+
+    Each styled segment starts after a reset so bold or background attributes
+    cannot leak into the next segment. The final segment's style remains open
+    for callers that pad or add trailing content in the same style.
+    """
     out: List[str] = []
     used = 0
     for text, style in segments:
@@ -28,9 +33,41 @@ def _render_segments(segments: Row, width: int) -> Tuple[str, int]:
         if len(text) > room:
             text = text[:room]
         if text:
-            out.append(f"{style}{text}" if style else text)
+            out.append(f"{RESET}{style}{text}" if style else text)
             used += len(text)
     return "".join(out), used
+
+
+def render_segments_padded(segments: Row, width: int) -> str:
+    """Compose segments and pad to exactly ``width`` visible columns."""
+    body, used = render_segments(segments, width)
+    return body + " " * max(0, width - used)
+
+
+def build_strip(
+    width: int,
+    left: Row,
+    right: Row = (),
+    styles: Styles = STYLES,
+) -> List[str]:
+    """Return a single-line flat selection strip of exact visible width ``width``."""
+    width = max(8, width)
+    usable = max(1, width - 4)
+    left_len = sum(len(text) for text, _ in left)
+    right_len = sum(len(text) for text, _ in right)
+    if left_len + right_len <= usable:
+        left_body, _ = render_segments(left, left_len)
+        right_body, _ = render_segments(right, right_len)
+        gap = " " * (usable - left_len - right_len)
+        body = left_body + gap + right_body
+    elif left_len >= usable:
+        body, _ = render_segments(left, usable)
+    else:
+        left_body, used = render_segments(left, usable)
+        right_body, right_used = render_segments(right, usable - used)
+        pad = " " * max(0, usable - used - right_used)
+        body = left_body + pad + right_body
+    return [f"{styles.selection}  {body}  {RESET}"]
 
 
 def build_card(
@@ -39,12 +76,13 @@ def build_card(
     rows: Sequence[Row],
     styles: Styles = STYLES,
     inverted: bool = False,
+    focused: bool = False,
 ) -> List[str]:
-    """Return the lines of a rounded card of exact visible width ``width``.
+    """Return the lines of a card of exact visible width ``width``.
 
     The first two inner rows are the title and a blank; ``rows`` follow.
-    Inverted cards are flat cream rectangles; outlined cards are square
-    boxes in the quiet border colour on black.
+    Inverted cards are flat selection rectangles; outlined cards are square
+    boxes in the quiet border colour.
     """
     width = max(8, width)
     inner = width - 2
@@ -52,29 +90,29 @@ def build_card(
     rule = HORIZONTAL * inner
 
     if inverted:
-        # A flat rectangular cream card: the fill spans the exact card
+        # A flat rectangular selection card: the fill spans the exact card
         # width on every line, with square corners and no outline glyphs.
-        lines: List[str] = [f"{styles.inv}{' ' * width}{RESET}"]
-        content_rows: List[Row] = [[(title, styles.inv_bold)], []]
+        lines = [f"{styles.selection}{' ' * width}{RESET}"]
+        content_rows: List[Row] = [[(title, styles.selection_bold)], []]
         content_rows.extend(rows)
         for row in content_rows:
-            body, used = _render_segments(row, usable)
+            body, used = render_segments(row, usable)
             pad = " " * max(0, usable - used)
-            lines.append(f"{styles.inv}  {body}{pad}  {RESET}")
-        lines.append(f"{styles.inv}{' ' * width}{RESET}")
+            lines.append(f"{styles.selection}  {body}{pad}  {RESET}")
+        lines.append(f"{styles.selection}{' ' * width}{RESET}")
         return lines
 
-    border_style = styles.border
-    title_style = styles.muted
+    border_style = styles.heading if focused else styles.border
+    title_style = styles.heading if focused else styles.muted
     lines = [f"{border_style}{TOP_LEFT}{rule}{TOP_RIGHT}{RESET}"]
     content_rows = [[(title, title_style)], []]
     content_rows.extend(rows)
     for row in content_rows:
-        body, used = _render_segments(row, usable)
+        body, used = render_segments(row, usable)
         pad = " " * max(0, usable - used)
         lines.append(
             f"{styles.border}{VERTICAL}{RESET} {body}{pad} "
-            f"{styles.border}{VERTICAL}{RESET}"
+            f"{RESET}{styles.border}{VERTICAL}{RESET}"
         )
     lines.append(f"{border_style}{BOTTOM_LEFT}{rule}{BOTTOM_RIGHT}{RESET}")
     return lines

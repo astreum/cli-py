@@ -9,6 +9,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from modes.tui.bars import build_hint_line, build_network_badge
+from modes.tui.styles import RESET, STYLES
 
 
 def visible(text):
@@ -29,19 +30,19 @@ class NetworkBadgeTests(unittest.TestCase):
     def test_connected_peer_is_green_dot_and_chain(self):
         self.assertEqual(
             build_network_badge(node()),
-            "\x1b[32m\u25cf\x1b[0m mainnet",
+            f"{STYLES.success}\u25cf{RESET} {STYLES.text}mainnet{RESET}",
         )
 
     def test_no_peer_is_red_dot(self):
         self.assertEqual(
             build_network_badge(node(peers={})),
-            "\x1b[31m\u25cf\x1b[0m mainnet",
+            f"{STYLES.error}\u25cf{RESET} {STYLES.text}mainnet{RESET}",
         )
 
     def test_disconnected_is_red_dot(self):
         self.assertEqual(
             build_network_badge(node(is_connected=False)),
-            "\x1b[31m\u25cf\x1b[0m mainnet",
+            f"{STYLES.error}\u25cf{RESET} {STYLES.text}mainnet{RESET}",
         )
 
     def test_missing_chain_is_empty(self):
@@ -78,4 +79,5 @@ class BadgeLineTests(unittest.TestCase):
 
     def test_badge_is_omitted_without_chain(self):
         line = build_hint_line(self.make_app(config=None), 100)
-        self.assertEqual(line, "[TAB] Focus  [ESC] Back")
+        self.assertEqual(visible(line), "[TAB] Focus  [ESC] Back")
+        self.assertTrue(line.startswith(STYLES.muted))

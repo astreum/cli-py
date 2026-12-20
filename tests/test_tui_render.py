@@ -118,6 +118,14 @@ class RenderTests(unittest.TestCase):
         result = apply_cursor_overlay("A", 3, 10)
         self.assertIn("  \x1b[47m", result)
 
+    def test_cursor_overlay_restores_active_style_after_cursor(self):
+        result = apply_cursor_overlay("\x1b[1mABC", 1, 10)
+        self.assertTrue(result.endswith("\x1b[1mC"))
+
+    def test_cursor_overlay_at_line_end_leaves_no_open_style(self):
+        result = apply_cursor_overlay("\x1b[1mA", 0, 10)
+        self.assertTrue(result.endswith("\x1b[0m"))
+
 
 if __name__ == "__main__":
     unittest.main()

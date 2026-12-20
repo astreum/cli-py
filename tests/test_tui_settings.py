@@ -19,6 +19,8 @@ AUTOPAY = SettingsPage.STORAGE_AUTOPAY_INDEX
 SAVE = SettingsPage.STORAGE_SAVE_INDEX
 MACHINE_OPTION = SettingsPage.MACHINE_OPTION_INDEX
 MACHINE_SAVE = SettingsPage.MACHINE_SAVE_INDEX
+THEME_OPTION = SettingsPage.THEME_OPTION_INDEX
+APPEARANCE_SAVE = SettingsPage.APPEARANCE_SAVE_INDEX
 
 
 class FakeApp:
@@ -77,11 +79,15 @@ class SettingsStorageTests(unittest.TestCase):
                 "MACHINE",
                 "Auto Compilation",
                 "Save Machine Settings",
+                "APPEARANCE",
+                "Theme",
+                "Save Appearance Settings",
             ],
         )
         self.assertTrue(page.elements[0].header)
         self.assertTrue(page.elements[4].header)
         self.assertTrue(page.elements[10].header)
+        self.assertTrue(page.elements[13].header)
 
     def test_option_starts_from_config(self):
         _, page = self.make({"is_storage_provider": True})
@@ -285,6 +291,80 @@ class SettingsMachineTests(unittest.TestCase):
         page.ensure_focus()
         self.assertEqual(page.index, MACHINE_OPTION)
         self.assertEqual(page.elements[MACHINE_OPTION].selected_option, "On")
+
+
+class SettingsAppearanceTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.data_dir = Path(self._tmp.name)
+        self.settings_path = self.data_dir / "settings.json"
+        from modes.tui.styles import STYLES
+        self.addCleanup(STYLES.apply_theme, "mono")
+
+    def make(self, cli_config=None):
+        app = FakeApp(
+            self.data_dir,
+            {"cli": dict(cli_config or {}), "node": {}},
+        )
+        page = SettingsPage()
+        page.load_elements(app=app)
+        return app, page
+
+    def test_theme_starts_from_config(self):
+        _, page = self.make({"theme": "paper"})
+        self.assertEqual(page.elements[THEME_OPTION].selected_option, "Paper")
+        _, page = self.make()
+        self.assertEqual(page.elements[THEME_OPTION].selected_option, "Mono")
+
+    def test_save_button_disabled_until_changed(self):
+        _, page = self.make()
+        self.assertFalse(page.elements[APPEARANCE_SAVE].selectable)
+        page.elements[THEME_OPTION].cycle_option()
+        self.assertTrue(page.elements[APPEARANCE_SAVE].selectable)
+        page.elements[THEME_OPTION].cycle_option()
+        self.assertFalse(page.elements[APPEARANCE_SAVE].selectable)
+
+    def test_save_writes_cli_theme_and_applies_it(self):
+        from modes.tui.styles import STYLES
+
+        self.settings_path.write_text(
+            json.dumps({"cli": {"api_port": 1}, "node": {"x": 2}}),
+            encoding="utf-8",
+        )
+        app, page = self.make()
+        page.elements[THEME_OPTION].cycle_option()
+        page._handle_appearance_save(app)
+        self.assertEqual(
+            json.loads(self.settings_path.read_text(encoding="utf-8")),
+            {
+                "cli": {"api_port": 1, "theme": "paper"},
+                "node": {"x": 2},
+            },
+        )
+        self.assertEqual(app.configs["cli"]["theme"], "paper")
+        self.assertEqual(STYLES.theme, "paper")
+        self.assertEqual(app.flash_level, "success")
+        self.assertEqual(app.flash_message, "Appearance settings saved.")
+
+    def test_save_failure_flashes_error_and_keeps_config(self):
+        self.settings_path.write_text("{not json", encoding="utf-8")
+        app, page = self.make()
+        page.elements[THEME_OPTION].cycle_option()
+        page._handle_appearance_save(app)
+        self.assertEqual(app.flash_level, "error")
+        self.assertEqual(self.settings_path.read_text(encoding="utf-8"), "{not json")
+        self.assertNotIn("theme", app.configs["cli"])
+
+    def test_focus_lands_on_theme_after_save(self):
+        app, page = self.make()
+        page.elements[THEME_OPTION].cycle_option()
+        page.index = APPEARANCE_SAVE
+        page._handle_appearance_save(app)
+        page.load_elements(app=app)
+        page.ensure_focus()
+        self.assertEqual(page.index, THEME_OPTION)
+        self.assertEqual(page.elements[THEME_OPTION].selected_option, "Paper")
 
 
 if __name__ == "__main__":

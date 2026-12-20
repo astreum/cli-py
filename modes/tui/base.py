@@ -2,6 +2,7 @@
 from typing import List, Optional, Tuple
 
 from .element import PageElement
+from .styles import RESET, STYLES
 
 
 
@@ -40,7 +41,7 @@ class BasePage:
         self.ensure_focus()
         lines: List[str] = []
         if self.title:
-            lines = [f"\x1b[1m{self.title}\x1b[0m", ""]
+            lines = [f"{STYLES.heading}{self.title}{RESET}", ""]
         cursor_pos: Optional[Tuple[int, int]] = None
         self.element_spans = []
 

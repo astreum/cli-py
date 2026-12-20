@@ -4,10 +4,15 @@ import json
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
-from utils.config import load_validator_private_key, update_node_settings
+from utils.config import (
+    load_validator_private_key,
+    update_cli_settings,
+    update_node_settings,
+)
 
 from ..base import BasePage
 from ..element import PageElement
+from ..styles import DEFAULT_THEME, STYLES, THEMES
 
 
 class SettingsPage(BasePage):
@@ -19,9 +24,17 @@ class SettingsPage(BasePage):
     STORAGE_SAVE_INDEX = 9
     MACHINE_OPTION_INDEX = 11
     MACHINE_SAVE_INDEX = 12
+    THEME_OPTION_INDEX = 14
+    APPEARANCE_SAVE_INDEX = 15
 
     def __init__(self) -> None:
         super().__init__(title="Settings")
+
+    def _element(self, label: str) -> PageElement:
+        for element in self.elements:
+            if element.label == label:
+                return element
+        raise KeyError(label)
 
     def load_elements(self, app: "App", *args, **kwargs):
         if self.elements == []:
@@ -66,6 +79,17 @@ class SettingsPage(BasePage):
                     action=self._handle_machine_save,
                     enabled=lambda: self._machine_dirty(app),
                 ),
+                PageElement(label="APPEARANCE", header=True),
+                PageElement(
+                    label="Theme",
+                    options=[theme.title() for theme in THEMES],
+                    selected=self._saved_theme_index(app),
+                ),
+                PageElement(
+                    label="Save Appearance Settings",
+                    action=self._handle_appearance_save,
+                    enabled=lambda: self._appearance_dirty(app),
+                ),
             ]
 
     def _saved_storage_provider(self, app: "App") -> bool:
@@ -80,17 +104,17 @@ class SettingsPage(BasePage):
 
     def _storage_dirty(self, app: "App") -> bool:
         node = app.configs["node"]
-        selected = self.elements[self.STORAGE_OPTION_INDEX].selected_option == "On"
+        selected = self._element("Long Term Provider").selected_option == "On"
         if selected != self._saved_storage_provider(app):
             return True
-        autopay = self.elements[self.STORAGE_AUTOPAY_INDEX].selected_option == "On"
+        autopay = self._element("Autopay").selected_option == "On"
         if autopay != self._saved_autopay(app):
             return True
-        for index, key in (
-            (self.STORAGE_TARGET_INDEX, "storage_target_return"),
-            (self.STORAGE_POLL_INDEX, "storage_claim_poll_seconds"),
+        for label, key in (
+            ("Target Return (%/day)", "storage_target_return"),
+            ("Claim Poll (s)", "storage_claim_poll_seconds"),
         ):
-            element = self.elements[index]
+            element = self._element(label)
             raw = element.input[0].strip() if element.input else ""
             if raw and raw != self._saved_text(app, key):
                 return True
@@ -100,10 +124,37 @@ class SettingsPage(BasePage):
         return app.configs["node"].get("machine_auto_compilation") is True
 
     def _machine_dirty(self, app: "App") -> bool:
-        selected = (
-            self.elements[self.MACHINE_OPTION_INDEX].selected_option == "On"
-        )
+        selected = self._element("Auto Compilation").selected_option == "On"
         return selected != self._saved_auto_compilation(app)
+
+    def _saved_theme(self, app: "App") -> str:
+        theme = app.configs.get("cli", {}).get("theme", DEFAULT_THEME)
+        return theme if theme in THEMES else DEFAULT_THEME
+
+    def _saved_theme_index(self, app: "App") -> int:
+        return THEMES.index(self._saved_theme(app))
+
+    def _appearance_dirty(self, app: "App") -> bool:
+        selected = self._element("Theme").selected_option
+        return selected is None or selected.lower() != self._saved_theme(app)
+
+    def _handle_appearance_save(self, app: "App") -> None:
+        selected = self._element("Theme").selected_option
+        theme = (selected or DEFAULT_THEME).lower()
+        if theme not in THEMES:
+            theme = DEFAULT_THEME
+        values = {"theme": theme}
+        try:
+            update_cli_settings(app.data_dir, values)
+        except (OSError, ValueError, AttributeError, TypeError) as exc:
+            app.flash(f"Failed to update settings: {exc}", "error")
+            return
+
+        app.configs.setdefault("cli", {}).update(values)
+        STYLES.apply_theme(theme)
+        app.flash("Appearance settings saved.", "success")
+        self.elements = []
+        self.index = self.THEME_OPTION_INDEX
 
     @staticmethod
     def _input_number(element: PageElement, name: str, cast, minimum: float):
@@ -119,11 +170,11 @@ class SettingsPage(BasePage):
         return value
 
     def _handle_storage_save(self, app: "App") -> None:
-        provider = self.elements[self.STORAGE_OPTION_INDEX].selected_option == "On"
+        provider = self._element("Long Term Provider").selected_option == "On"
         try:
             values = {"is_storage_provider": provider}
             target = self._input_number(
-                self.elements[self.STORAGE_TARGET_INDEX],
+                self._element("Target Return (%/day)"),
                 "Target Return",
                 float,
                 0,
@@ -133,7 +184,7 @@ class SettingsPage(BasePage):
                     raise ValueError("Target Return must be greater than zero")
                 values["storage_target_return"] = target
             poll = self._input_number(
-                self.elements[self.STORAGE_POLL_INDEX],
+                self._element("Claim Poll (s)"),
                 "Claim Poll",
                 int,
                 1,
@@ -141,7 +192,7 @@ class SettingsPage(BasePage):
             if poll is not None:
                 values["storage_claim_poll_seconds"] = poll
             values["storage_bond_autopay"] = (
-                self.elements[self.STORAGE_AUTOPAY_INDEX].selected_option == "On"
+                self._element("Autopay").selected_option == "On"
             )
             update_node_settings(app.data_dir, values)
         except (OSError, ValueError, AttributeError, TypeError) as exc:
@@ -156,8 +207,7 @@ class SettingsPage(BasePage):
     def _handle_machine_save(self, app: "App") -> None:
         values = {
             "machine_auto_compilation": (
-                self.elements[self.MACHINE_OPTION_INDEX].selected_option
-                == "On"
+                self._element("Auto Compilation").selected_option == "On"
             )
         }
         try:
@@ -183,7 +233,7 @@ class SettingsPage(BasePage):
         return f"0x{public_key_bytes.hex()}"
 
     def _handle_validator_save(self, app: "App") -> None:
-        account_element = self.elements[self.ACCOUNT_INPUT_INDEX]
+        account_element = self._element("Account Name")
         account_name = account_element.input[0] if account_element.input else ""
         account_name = account_name.strip()
         if not account_name:
@@ -223,7 +273,7 @@ class SettingsPage(BasePage):
             app.flash(f"Failed to update settings: {exc}", "error")
             return
 
-        input_element = self.elements[self.ACCOUNT_INPUT_INDEX]
+        input_element = self._element("Account Name")
         input_element.input = [storage_name]
         input_element.input_index = (0, len(storage_name))
 
@@ -250,7 +300,7 @@ class SettingsPage(BasePage):
             app.flash(f"Failed to update settings: {exc}", "error")
             return
 
-        input_element = self.elements[self.ACCOUNT_INPUT_INDEX]
+        input_element = self._element("Account Name")
         input_element.input = [""]
         input_element.input_index = (0, 0)
 
