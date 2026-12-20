@@ -2,6 +2,7 @@ import re
 import sys
 import time
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -74,7 +75,21 @@ def make_app(pane_cols=67):
         hot_storage_size=4_200_000,
         cold_storage_size=1_100_000_000,
         is_connected=True,
-        peers={"a": 1, "b": 2, "c": 3},
+        relay_ip_address="203.0.113.4",
+        peers={
+            "a": SimpleNamespace(
+                total_network_upload=600_000,
+                total_network_download=1_200_000,
+            ),
+            "b": SimpleNamespace(
+                total_network_upload=400_000,
+                total_network_download=300_000,
+            ),
+            "c": SimpleNamespace(
+                total_network_upload=500_000,
+                total_network_download=500_000,
+            ),
+        },
         latest_block_hash=HASH,
         latest_block=None,
     )
@@ -129,6 +144,7 @@ class HelperTests(unittest.TestCase):
 class MenuPageTests(unittest.TestCase):
     def setUp(self):
         self.app = make_app()
+        self.now = datetime(2026, 12, 19, 9, 0, 0)
         self.block = make_block()
         self.fetch = mock.patch(
             "modes.tui.pages.menu.get_block_from_storage", return_value=self.block
@@ -151,7 +167,7 @@ class MenuPageTests(unittest.TestCase):
             self.addCleanup(patcher.stop)
 
     def render(self, app=None):
-        page = MenuPage()
+        page = MenuPage(clock=lambda: self.now)
         page.load_elements(app=app or self.app)
         return page, page.render()
 
@@ -161,7 +177,8 @@ class MenuPageTests(unittest.TestCase):
 
     def test_dashboard_shows_latest_block_stats(self):
         text = self.text()
-        self.assertIn("ASTREUM", text)
+        self.assertNotIn("ASTREUM", text)
+        self.assertIn("Hello", text)
         self.assertIn("LATEST BLOCK", text)
         self.assertIn("#1,284,993", text)
         self.assertIn("0x9f3ac0\u2026c21e", text)
@@ -187,14 +204,31 @@ class MenuPageTests(unittest.TestCase):
         self.assertIn("Cold Storage", text)
         self.assertIn("1.1 GB / Not set", text)
 
-    def test_network_card_shows_chain_peers_status(self):
+    def test_network_card_shows_peers_traffic_and_relay(self):
         text = self.text()
         self.assertIn("NETWORK", text)
-        self.assertIn("\u25cf testnet", text)
         self.assertIn("Peers", text)
-        self.assertIn("Connected", text)
-        self.app.node.is_connected = False
-        self.assertIn("Offline", self.text())
+        self.assertIn("Upload", text)
+        self.assertIn("1.5 MB", text)
+        self.assertIn("Download", text)
+        self.assertIn("2.0 MB", text)
+        self.assertIn("Relay", text)
+        self.assertIn("203.0.113.4", text)
+        self.assertNotIn("testnet", text)
+        self.assertNotIn("Connected", text)
+        self.assertNotIn("Offline", text)
+
+    def test_network_card_relay_placeholder_when_unset(self):
+        self.app.node.relay_ip_address = None
+        text = self.text()
+        self.assertIn("Relay", text)
+        self.assertIn("Not set", text)
+
+    def test_network_card_tolerates_peers_without_metrics(self):
+        self.app.node.peers = {"a": 1, "b": 2}
+        text = self.text()
+        self.assertIn("Peers", text)
+        self.assertIn("0 B", text)
 
     def test_page_has_no_old_menu_or_banner(self):
         page, lines = self.render()
@@ -243,10 +277,62 @@ class MenuPageTests(unittest.TestCase):
         self.assertIn("1 Account", text)
         self.assertNotIn("1 Accounts", text)
 
-    def test_wide_pane_puts_latest_block_beside_accounts(self):
+    def test_latest_block_card_has_dot_globe_on_the_right(self):
         _, lines = self.render()
-        row = next(line for line in lines if "LATEST BLOCK" in visible(line))
-        self.assertIn("ACCOUNTS", visible(row))
+        plain = [visible(line) for line in lines]
+        title_row = next(
+            i for i, line in enumerate(plain) if "LATEST BLOCK" in line
+        )
+        bottom_row = next(
+            i for i in range(title_row, len(plain)) if "\u2514" in plain[i]
+        )
+        card_rows = plain[title_row - 1 : bottom_row + 1]
+        self.assertTrue(
+            any(
+                "\u2800" <= ch <= "\u28ff"
+                for line in card_rows
+                for ch in line
+            )
+        )
+        height_row = next(
+            line for line in card_rows if "#1,284,993" in line
+        )
+        globe_col = next(
+            i for i, ch in enumerate(height_row) if "\u2800" <= ch <= "\u28ff"
+        )
+        self.assertGreater(
+            globe_col, height_row.index("#1,284,993") + 10
+        )
+
+    def test_accounts_is_a_single_line_wide_strip_below_latest_block(self):
+        _, lines = self.render()
+        plain = [visible(line) for line in lines]
+        latest_title = next(i for i, line in enumerate(plain) if "LATEST BLOCK" in line)
+        accounts_row = next(i for i, line in enumerate(plain) if "4 Accounts" in line)
+        self.assertGreater(accounts_row, latest_title)
+        self.assertIn("on this node", plain[accounts_row])
+        self.assertEqual(len(plain[accounts_row]), 67)
+        self.assertNotIn("\u2502", plain[accounts_row])
+        self.assertIn("STORAGE", "\n".join(plain[accounts_row + 1 :]))
+
+    def test_side_cards_share_top_and_bottom_edges(self):
+        _, lines = self.render()
+        plain = [visible(line) for line in lines]
+        title_row = next(
+            i
+            for i, line in enumerate(plain)
+            if "STORAGE" in line and "NETWORK" in line
+        )
+        top_row = title_row - 1
+        self.assertGreaterEqual(plain[top_row].count("\u250c"), 2)
+        bottom_row = next(
+            i
+            for i in range(title_row, len(plain))
+            if "\u2514" in plain[i] and "\u2518" in plain[i]
+        )
+        self.assertEqual(bottom_row - top_row, 7)
+        for line in plain[top_row : bottom_row + 1]:
+            self.assertEqual(len(line), 67)
 
     def test_narrow_pane_stacks_cards_within_width(self):
         app = make_app(pane_cols=40)
@@ -256,11 +342,92 @@ class MenuPageTests(unittest.TestCase):
         text = "\n".join(visible(line) for line in lines)
         order = [
             text.index("LATEST BLOCK"),
-            text.index("ACCOUNTS"),
+            text.index("4 Accounts"),
             text.index("STORAGE"),
             text.index("NETWORK"),
         ]
         self.assertEqual(order, sorted(order))
+
+    def test_heading_only_changes_when_returning_to_home(self):
+        page, lines = self.render()
+        self.assertEqual(page.title, "")
+        self.assertIn(STYLES.heading + "Hello" + "\x1b[0m", lines[0])
+        self.now = self.now + timedelta(seconds=30)
+        page.load_elements(app=self.app)
+        self.assertIn(STYLES.heading + "Hello" + "\x1b[0m", page.render()[0])
+        page.on_enter()
+        page.load_elements(app=self.app)
+        self.assertIn(STYLES.heading + "Good Morning" + "\x1b[0m", page.render()[0])
+        page.on_enter()
+        page.load_elements(app=self.app)
+        self.assertIn(STYLES.heading + "Hello" + "\x1b[0m", page.render()[0])
+
+    def test_heading_follows_period_boundaries_on_return(self):
+        self.now = datetime(2026, 12, 19, 1, 0, 0)
+        page, lines = self.render()
+        self.assertIn(STYLES.heading + "Hi" + "\x1b[0m", lines[0])
+        page.on_enter()
+        page.load_elements(app=self.app)
+        self.assertIn(STYLES.heading + "Hi, Night Owl" + "\x1b[0m", page.render()[0])
+        self.now = datetime(2026, 12, 19, 4, 0, 0)
+        page.load_elements(app=self.app)
+        self.assertIn(STYLES.heading + "Hi, Night Owl" + "\x1b[0m", page.render()[0])
+        page.on_enter()
+        page.load_elements(app=self.app)
+        self.assertIn(STYLES.heading + "Hello" + "\x1b[0m", page.render()[0])
+
+    def test_returning_to_home_from_another_page_advances_heading(self):
+        app = make_app()
+        page = MenuPage(clock=lambda: self.now)
+        app.pages = {"menu": page, "settings": SimpleNamespace()}
+        app.active_view = "menu"
+        app.previous_view = None
+        app.body_offset = 0
+        app.flash_message = None
+        app.flash_level = "info"
+        page.load_elements(app=app)
+        self.assertIn(STYLES.heading + "Hello" + "\x1b[0m", page.render()[0])
+        app.go_to("settings", previous="menu")
+        app.go_to("menu", previous="settings")
+        page.load_elements(app=app)
+        self.assertIn(STYLES.heading + "Good Morning" + "\x1b[0m", page.render()[0])
+        app.go_to("menu", previous="menu")
+        page.load_elements(app=app)
+        self.assertIn(STYLES.heading + "Good Morning" + "\x1b[0m", page.render()[0])
+
+    def test_first_boot_shows_welcome_home(self):
+        self.app.first_boot = True
+        page, lines = self.render()
+        self.assertIn(STYLES.heading + "Welcome Home" + "\x1b[0m", lines[0])
+        self.now = self.now + timedelta(seconds=30)
+        page.load_elements(app=self.app)
+        self.assertIn(STYLES.heading + "Welcome Home" + "\x1b[0m", page.render()[0])
+        page.on_enter()
+        page.load_elements(app=self.app)
+        self.assertIn(STYLES.heading + "Hello" + "\x1b[0m", page.render()[0])
+
+    def test_heading_shift_keeps_element_spans_aligned(self):
+        page, lines = self.render()
+        self.assertEqual(page.element_spans[0], (2, len(lines) - 1))
+
+    def test_theme_change_invalidates_cached_home_lines(self):
+        class AliveThread:
+            def is_alive(self):
+                return True
+
+        page = MenuPage(clock=lambda: self.now)
+        page.load_elements(app=self.app)
+        page._thread = AliveThread()
+        page.load_elements(app=self.app)
+        first_key = page._lines_key
+        self.assertIsNotNone(first_key)
+        self.addCleanup(STYLES.apply_theme, "mono")
+        STYLES.apply_theme("paper", "true")
+        page.load_elements(app=self.app)
+        self.assertNotEqual(page._lines_key, first_key)
+        self.assertIn(
+            f"{STYLES.heading}No block", "\n".join(page._card.lines)
+        )
 
 
 class HomeRefresherThreadTests(unittest.TestCase):
@@ -313,11 +480,11 @@ class HomeRefresherThreadTests(unittest.TestCase):
         page.start_refresher(self.app)
         try:
             self.assertTrue(
-                self.wait_for(lambda: "Connected" in self.snapshot_text(page))
+                self.wait_for(lambda: "1.5 MB" in self.snapshot_text(page))
             )
-            self.app.node.is_connected = False
+            self.app.node.peers["a"].total_network_upload = 1_600_000
             self.assertTrue(
-                self.wait_for(lambda: "Offline" in self.snapshot_text(page))
+                self.wait_for(lambda: "2.5 MB" in self.snapshot_text(page))
             )
         finally:
             page.stop_refresher()

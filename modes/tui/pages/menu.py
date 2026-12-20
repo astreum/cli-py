@@ -1,4 +1,4 @@
-"""Home view: a compact node dashboard in the Cyberspace palette.
+"""Home view: a compact monochrome dashboard.
 
 The dashboard data is collected into an immutable snapshot.  In the running
 TUI a background daemon thread refreshes that snapshot on an interval, so
@@ -17,10 +17,11 @@ from astreum.consensus.block.encoding.decode import get_block_from_storage
 from astreum.consensus.block.holders import block_holder
 from astreum.consensus.block.rate import calculate_discount_rate
 
-from ..bars import _network_name
 from ..base import BasePage
-from ..cards import build_card
+from ..cards import build_card, build_strip
 from ..element import RawElement
+from ..globe import GLOBE_LINES, GLOBE_WIDTH
+from ..greetings import GreetingRotator
 from ..styles import RESET, STYLES, Styles
 from .accounts.list import load_accounts
 from .storage import PLACEHOLDER, format_bytes
@@ -30,15 +31,16 @@ Row = Sequence[Segment]
 
 LATEST_LABEL_WIDTH = 13
 STORAGE_LABEL_WIDTH = 12
-NETWORK_LABEL_WIDTH = 5
+NETWORK_LABEL_WIDTH = 8
 TWO_COLUMN_MIN = 66
 COLUMN_GAP = 2
-MIN_COLUMN = 26
+GLOBE_GAP = 2
+MIN_STORAGE_WIDTH = 34
 HOME_REFRESH_SECONDS = 2.0
 
 
 def short_hash(value: Any) -> str:
-    """Return ``0x`` + first 6 hex + ``â€¦`` + last 4 hex of a hash."""
+    """Return ``0x`` + first 6 hex + ``…`` + last 4 hex of a hash."""
     if value is None:
         return ""
     if isinstance(value, (bytes, bytearray)):
@@ -99,9 +101,10 @@ class HomeSnapshot:
     fees_text: str = PLACEHOLDER
     hot_text: str = "0 B / Not set"
     cold_text: str = "0 B / Not set"
-    chain_text: str = "\u25cf No chain"
     peers_text: str = "0"
-    status_text: str = "Offline"
+    upload_text: str = "0 B"
+    download_text: str = "0 B"
+    relay_text: str = "Not set"
 
 
 def _pair(
@@ -133,8 +136,12 @@ def _join_columns(
 
 
 class MenuPage(BasePage):
-    def __init__(self, refresh_interval: float = HOME_REFRESH_SECONDS) -> None:
-        super().__init__(title="ASTREUM")
+    def __init__(
+        self,
+        refresh_interval: float = HOME_REFRESH_SECONDS,
+        clock=None,
+    ) -> None:
+        super().__init__(title="")
         self._block_hash: Any = None
         self._block: Any = None
         self._card = RawElement(lines=[])
@@ -145,7 +152,9 @@ class MenuPage(BasePage):
         self._lock = threading.Lock()
         self._stop_event: Optional[threading.Event] = None
         self._thread: Optional[threading.Thread] = None
-        self._lines_key: Optional[Tuple[int, int]] = None
+        self._lines_key: Optional[Tuple[int, int, int]] = None
+        self._greeter = GreetingRotator(clock=clock)
+        self._heading: Optional[str] = None
 
     # -- background refresher -------------------------------------------------
 
@@ -196,6 +205,9 @@ class MenuPage(BasePage):
             app = kwargs.get("app")
         if app is None:
             return
+        self._greeter.set_first_boot(bool(getattr(app, "first_boot", False)))
+        if self._heading is None:
+            self._heading = self._greeter.on_enter()
         cols = max(1, int(getattr(app, "pane_cols", 67) or 0))
         if self._thread is not None and self._thread.is_alive():
             with self._lock:
@@ -203,7 +215,7 @@ class MenuPage(BasePage):
                 version = self._snapshot_version
             if snapshot is None:
                 snapshot = HomeSnapshot()
-            key = (version, cols)
+            key = (version, cols, STYLES.revision)
             if key != self._lines_key or not self._card.lines:
                 self._card.lines = self._lines_from_snapshot(snapshot, cols)
                 self._lines_key = key
@@ -213,10 +225,21 @@ class MenuPage(BasePage):
             self._lines_key = None
         self.elements = [self._card]
 
+    def on_enter(self) -> None:
+        """Advance the greeting when the user returns to Home."""
+        self._heading = self._greeter.on_enter()
+
     def render_with_cursor(self, cursor_active: bool = False):
         lines, cursor = super().render_with_cursor(cursor_active)
-        if lines and self.title:
-            lines[0] = f"{STYLES.heading}{self.title}{RESET}"
+        if self._heading is None:
+            self._heading = self._greeter.on_enter()
+        heading = f"{STYLES.heading}{self._heading}{RESET}"
+        lines = [heading, ""] + lines
+        self.element_spans = [
+            (start + 2, end + 2) for start, end in self.element_spans
+        ]
+        if cursor is not None:
+            cursor = (cursor[0] + 2, cursor[1])
         return lines, cursor
 
     # -- data collection (worker thread, or synchronous without a thread) -----
@@ -241,7 +264,9 @@ class MenuPage(BasePage):
 
         config = getattr(node, "config", None)
         hot_text, cold_text = self._storage_texts(node, config)
-        chain_text, peers_text, status_text = self._network_texts(node, config)
+        peers_text, upload_text, download_text, relay_text = self._network_texts(
+            node
+        )
         return HomeSnapshot(
             accounts=accounts,
             height_text=height_text,
@@ -251,9 +276,10 @@ class MenuPage(BasePage):
             fees_text=fee_text,
             hot_text=hot_text,
             cold_text=cold_text,
-            chain_text=chain_text,
             peers_text=peers_text,
-            status_text=status_text,
+            upload_text=upload_text,
+            download_text=download_text,
+            relay_text=relay_text,
         )
 
     def _latest_block(self, node, latest_hash):
@@ -285,16 +311,52 @@ class MenuPage(BasePage):
         return usage(hot, hot_limit), usage(cold, cold_limit)
 
     @staticmethod
-    def _network_texts(node, config) -> Tuple[str, str, str]:
-        chain = getattr(config, "chain", None)
-        name = _network_name(chain) if chain else "No chain"
-        peers = len(getattr(node, "peers", None) or ())
-        status = (
-            "Connected" if getattr(node, "is_connected", False) else "Offline"
+    def _network_texts(node) -> Tuple[str, str, str, str]:
+        peers = getattr(node, "peers", None) or {}
+        if hasattr(peers, "values"):
+            peer_list = list(peers.values())
+        else:
+            peer_list = list(peers)
+        upload = 0
+        download = 0
+        for peer in peer_list:
+            upload += int(getattr(peer, "total_network_upload", 0) or 0)
+            download += int(getattr(peer, "total_network_download", 0) or 0)
+        relay = getattr(node, "relay_ip_address", None) or "Not set"
+        return (
+            str(len(peer_list)),
+            format_bytes(upload),
+            format_bytes(download),
+            str(relay),
         )
-        return f"\u25cf {name}", str(peers), status
 
     # -- card assembly (main thread only) -------------------------------------
+
+    def _latest_card(
+        self, latest_rows: List[Row], width: int, styles: Styles
+    ) -> List[str]:
+        usable = max(1, width - 4)
+        left_needed = max(
+            (sum(len(text) for text, _ in row) for row in latest_rows),
+            default=0,
+        )
+        if usable < left_needed + GLOBE_GAP + GLOBE_WIDTH:
+            return build_card(width, "LATEST BLOCK", latest_rows, styles=styles)
+        left_w = usable - GLOBE_GAP - GLOBE_WIDTH
+        height = max(len(latest_rows), len(GLOBE_LINES))
+        combined: List[Row] = []
+        for index in range(height):
+            row: List[Segment] = (
+                list(latest_rows[index]) if index < len(latest_rows) else []
+            )
+            used = sum(len(text) for text, _ in row)
+            if used < left_w:
+                row.append((" " * (left_w - used), ""))
+            if index < len(GLOBE_LINES):
+                row.append((" " * GLOBE_GAP, ""))
+                row.append((GLOBE_LINES[index], styles.text))
+            combined.append(row)
+        return build_card(width, "LATEST BLOCK", combined, styles=styles)
 
     def _lines_from_snapshot(
         self, snap: HomeSnapshot, cols: int
@@ -314,40 +376,51 @@ class MenuPage(BasePage):
             _pair("Total Fees", snap.fees_text, LATEST_LABEL_WIDTH, styles),
         ]
         noun = "Account" if snap.accounts == 1 else "Accounts"
-        accounts_rows: List[Row] = [
-            [(f"{snap.accounts} {noun}", styles.selection_bold)],
-            [("on this node", styles.selection_muted)],
-        ]
         storage_rows: List[Row] = [
             _pair("Hot Storage", snap.hot_text, STORAGE_LABEL_WIDTH, styles),
             _pair("Cold Storage", snap.cold_text, STORAGE_LABEL_WIDTH, styles),
         ]
         network_rows: List[Row] = [
-            [(snap.chain_text, styles.text)],
             _pair("Peers", snap.peers_text, NETWORK_LABEL_WIDTH, styles),
-            [(snap.status_text, styles.text)],
+            _pair("Upload", snap.upload_text, NETWORK_LABEL_WIDTH, styles),
+            _pair("Download", snap.download_text, NETWORK_LABEL_WIDTH, styles),
+            _pair("Relay", snap.relay_text, NETWORK_LABEL_WIDTH, styles),
         ]
 
-        if cols >= TWO_COLUMN_MIN:
-            right_w = max(MIN_COLUMN, (cols - COLUMN_GAP) // 3)
-            right_w = min(right_w, cols - COLUMN_GAP - MIN_COLUMN)
-            left_w = cols - COLUMN_GAP - right_w
-            left = build_card(left_w, "LATEST BLOCK", latest_rows)
-            left.append(" " * left_w)
-            left.extend(build_card(left_w, "STORAGE", storage_rows))
-            right = build_card(
-                right_w, "ACCOUNTS", accounts_rows, inverted=True
-            )
-            right.append(" " * right_w)
-            right.extend(build_card(right_w, "NETWORK", network_rows))
-            return _join_columns(left, right, left_w, right_w)
-
         width = max(8, cols)
-        lines = build_card(width, "LATEST BLOCK", latest_rows)
+        accounts_strip = build_strip(
+            width,
+            [(f"{snap.accounts} {noun}", styles.selection_bold)],
+            [("on this node", styles.selection_muted)],
+            styles=styles,
+        )
+        if cols >= TWO_COLUMN_MIN:
+            lines = self._latest_card(latest_rows, cols, styles)
+            lines.append("")
+            lines.extend(accounts_strip)
+            lines.append("")
+            storage_w = max(MIN_STORAGE_WIDTH, (cols - COLUMN_GAP) // 2)
+            network_w = cols - COLUMN_GAP - storage_w
+            row_count = max(len(storage_rows), len(network_rows))
+            storage_rows = storage_rows + [[] for _ in range(row_count - len(storage_rows))]
+            network_rows = network_rows + [[] for _ in range(row_count - len(network_rows))]
+            storage = build_card(
+                storage_w, "STORAGE", storage_rows, styles=styles
+            )
+            network = build_card(
+                network_w, "NETWORK", network_rows, styles=styles
+            )
+            lines.extend(
+                _join_columns(storage, network, storage_w, network_w)
+            )
+            return lines
+
+        lines = self._latest_card(latest_rows, width, styles)
+        lines.append("")
+        lines.extend(accounts_strip)
         for card in (
-            build_card(width, "ACCOUNTS", accounts_rows, inverted=True),
-            build_card(width, "STORAGE", storage_rows),
-            build_card(width, "NETWORK", network_rows),
+            build_card(width, "STORAGE", storage_rows, styles=styles),
+            build_card(width, "NETWORK", network_rows, styles=styles),
         ):
             lines.append("")
             lines.extend(card)

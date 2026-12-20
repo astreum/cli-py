@@ -16,6 +16,7 @@ from astreum import Node, validate_blockchain, verify_blockchain
 from astreum.communication.disconnect import disconnect_node
 from astreum.communication.node import connect_node
 from modes.tui.keys import MAX_SEQUENCE, parse_key
+from modes.tui.greetings import consume_first_boot
 from modes.tui.rail import RAIL_ITEMS, rail_index_for_view
 from modes.tui.render import FLASH_STYLES, render_app
 from modes.tui.splash import show_start_screen, show_stop_screen
@@ -51,6 +52,7 @@ class App:
         self.data_dir = data_dir
         self.configs = configs
         self.node = node
+        self.first_boot = consume_first_boot(self.data_dir)
         poll_interval = self.configs["cli"]["latest_block_hash_poll_interval"]
         self.stop_latest_block_poller = start_latest_block_hash_poller(
             node=self.node,
@@ -122,6 +124,11 @@ class App:
     def go_to(self, view: str, previous: Optional[str] = None) -> None:
         if view != self.active_view:
             self.body_offset = 0
+            pages = getattr(self, "pages", None)
+            page = pages.get(view) if isinstance(pages, dict) else None
+            hook = getattr(page, "on_enter", None)
+            if callable(hook):
+                hook()
         self.previous_view = previous
         self.active_view = view
         self.clear_flash()

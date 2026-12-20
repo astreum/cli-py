@@ -175,16 +175,18 @@ class FrameShapeTests(unittest.TestCase):
 
     def test_menu_page_through_frame(self):
         app = make_app(view="menu")
-        page = MenuPage()
+        page = MenuPage(clock=lambda: datetime(2026, 12, 19, 9, 0, 0))
         app.pages["menu"] = page
         frame = build_frame(app, 100, 30)
-        self.assertEqual(page.title, "ASTREUM")
+        self.assertEqual(page.title, "")
         self.assertEqual(len(page.elements), 1)
         self.assertEqual(app.pane_cols, 87)
         self.assertEqual(app.window_rows, 30)
         text = visible("".join(frame.lines))
+        self.assertIn("Hello", text)
+        self.assertNotIn("ASTREUM", text)
         self.assertIn("LATEST BLOCK", text)
-        self.assertIn("ASTREUM", text)
+        self.assertIn("0 Accounts", text)
 
     def test_cursor_hidden_below_a_tall_input(self):
         app = make_app(elements=[PageElement("Name", input=["x"] * 30)])
