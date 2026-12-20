@@ -163,6 +163,62 @@ class AppKeyTests(unittest.TestCase):
         app.handle_special_key("A")
         self.assertEqual(page.index, 1)
 
+    def test_left_right_dispatches_to_page_hook(self):
+        calls = []
+
+        class HookPage(BasePage):
+            def __init__(self):
+                super().__init__(title="hook")
+                self.elements = [PageElement("A")]
+                self.index = 0
+
+            def handle_horizontal(self, direction):
+                calls.append(direction)
+                return True
+
+        page = HookPage()
+        app = make_app(page)
+        app.handle_special_key("M")
+        app.handle_special_key("K")
+        self.assertEqual(calls, ["right", "left"])
+        self.assertEqual(page.index, 0)
+
+    def test_left_right_ignored_for_input_focus(self):
+        calls = []
+        element = PageElement("Name", input=["ab"])
+        page = make_page([element])
+        page.handle_horizontal = lambda direction: calls.append(direction) or True
+        app = make_app(page)
+        app.input_focus = True
+        app.handle_special_key("M")
+        self.assertEqual(calls, [])
+        self.assertEqual(element.input_index, (0, 1))
+
+    def test_left_right_hook_false_does_not_crash_or_move_page(self):
+        calls = []
+
+        class HookPage(BasePage):
+            def __init__(self):
+                super().__init__(title="hook")
+                self.elements = [PageElement("A"), PageElement("B")]
+                self.index = 0
+
+            def handle_horizontal(self, direction):
+                calls.append(direction)
+                return False
+
+        page = HookPage()
+        app = make_app(page)
+        app.handle_special_key("M")
+        app.handle_special_key("K")
+        self.assertEqual(calls, ["right", "left"])
+        self.assertEqual(page.index, 0)
+
+
+
+
+
+
 
 if __name__ == "__main__":
     unittest.main()

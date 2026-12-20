@@ -21,7 +21,7 @@ from modes.tui.rail import RAIL_ITEMS, rail_index_for_view
 from modes.tui.render import FLASH_STYLES, render_app
 from modes.tui.splash import show_start_screen, show_stop_screen
 from modes.tui.styles import DEFAULT_THEME, STYLES
-from modes.tui.pages.accounts.create import AccountCreatePage
+from modes.tui.pages.accounts.detail import AccountDetailPage
 from modes.tui.pages.accounts.list import AccountListPage
 from modes.tui.pages.account_find import AccountSearchPage
 from modes.tui.pages.menu import MenuPage
@@ -30,7 +30,6 @@ from modes.tui.pages.settings import SettingsPage
 from modes.tui.pages.storage import StoragePage
 from modes.tui.pages.terminal import TerminalPage
 from modes.tui.pages.block_view import BlockSearchPage
-from modes.tui.pages.transaction import TransactionPage
 from modes.tui.pages.transaction_search import TransactionSearchPage
 
 if os.name == "nt":
@@ -79,10 +78,9 @@ class App:
             "search": SearchPage(),
             "account_search": AccountSearchPage(),
             "account_list": AccountListPage(),
-            "account_create": AccountCreatePage(),
+            "account_detail": AccountDetailPage(),
             "block_search": BlockSearchPage(),
             "transaction_search": TransactionSearchPage(),
-            "transaction_create": TransactionPage(),
             "terminal": TerminalPage(),
             "storage": StoragePage(),
             "settings": SettingsPage(),
@@ -208,6 +206,10 @@ class App:
             element.navigate_input(direction=direction)
         else:
             page = self.pages[self.active_view]
+            if direction in ("left", "right"):
+                hook = getattr(page, "handle_horizontal", None)
+                if callable(hook) and hook(direction):
+                    return
             forward = direction == "down"
             if direction in ("up", "down"):
                 if not page.has_selectable():

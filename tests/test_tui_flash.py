@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
 from modes.tui.base import BasePage
 from modes.tui.element import PageElement
 from modes.tui.model import App
-from modes.tui.pages.accounts.create import AccountCreatePage
+from modes.tui.pages.accounts.list import AccountListPage
 from modes.tui.render import build_flash_line, render_app
 from modes.tui.styles import RESET, STYLES
 
@@ -196,28 +196,29 @@ class AccountCreateTests(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.data_dir = Path(self._tmp.name)
         (self.data_dir / "accounts").mkdir()
-        self.page = AccountCreatePage()
-        self.page.load_elements()
-        self.page.elements[0].input = ["alice"]
+        self.page = AccountListPage()
         self.app = make_app(
-            pages={"account_create": self.page, "account_list": make_page([])},
-            active_view="account_create",
+            pages={"account_list": self.page},
+            active_view="account_list",
         )
         self.app.data_dir = self.data_dir
+        self.page.load_elements(app=self.app)
+        self.page.elements[0].input = ["alice"]
 
     def test_create_write_failure_stays_on_page_with_error(self):
         with mock.patch.object(Path, "write_text", side_effect=OSError("disk full")):
             self.page.handle_submit(self.app)
-        self.assertEqual(self.app.active_view, "account_create")
+        self.assertEqual(self.app.active_view, "account_list")
+        self.assertEqual(self.page.title, "Accounts")
         self.assertIn("disk full", self.app.flash_message)
 
-    def test_create_success_goes_to_list(self):
+    def test_create_success_stays_on_accounts_page(self):
         self.page.handle_submit(self.app)
-        self.assertEqual(
-            (self.app.active_view, self.app.previous_view),
-            ("account_list", "account_create"),
-        )
+        self.assertEqual(self.app.active_view, "account_list")
         self.assertTrue((self.data_dir / "accounts" / "alice.txt").exists())
+        self.assertEqual(self.page.elements[0].input, [""])
+        self.assertIn("alice", [element.label for element in self.page.elements[2:]])
+        self.assertEqual(self.app.flash_level, "success")
 
 
 if __name__ == "__main__":
