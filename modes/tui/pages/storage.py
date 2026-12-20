@@ -117,11 +117,69 @@ class StoragePage(BasePage):
         band = getattr(node, "storage_claim_band", None)
         rate = getattr(node, "storage_claim_hash_rate", None)
         delay = getattr(node, "storage_claim_inclusion_delay", None)
+        status = getattr(node, "storage_claim_status", None) or {}
+
+        fair = status.get("fair_interval")
+        fair_text = str(fair) if fair is not None else PLACEHOLDER
+        due = status.get("queue_min_due")
+        eta = status.get("next_due_eta_blocks")
+        if due is not None:
+            due_text = f"#{due}"
+            if eta is not None:
+                due_text += f" (in ~{eta} blocks)"
+        else:
+            due_text = PLACEHOLDER
+        queue_len = status.get("queue_len")
+        queue_text = str(queue_len) if queue_len is not None else PLACEHOLDER
+        in_flight = status.get("in_flight")
+        if in_flight:
+            in_flight_text = (
+                f"{in_flight.get('status')} at #{in_flight.get('sent_height')} "
+                f"(age {in_flight.get('age_blocks')} blocks, "
+                f"tries {in_flight.get('attempts')})"
+            )
+        elif in_flight is None and "in_flight" in status:
+            in_flight_text = "None"
+        else:
+            in_flight_text = PLACEHOLDER
+        build_total = status.get("build_total")
+        build_done = status.get("build_done")
+        build_elapsed = status.get("build_elapsed_s")
+        if build_total:
+            build_text = (
+                f"{build_done}/{build_total} "
+                f"({build_elapsed:.1f} s)" if build_elapsed is not None else f"{build_done}/{build_total}"
+            )
+        else:
+            build_text = PLACEHOLDER
+        record_time = getattr(node, "storage_claim_record_ema", None)
+        record_text = (
+            f"{record_time:.2f} s" if record_time is not None else PLACEHOLDER
+        )
+        proof = getattr(node, "storage_claim_proof_ema", None)
+        pow_time = getattr(node, "storage_claim_pow_ema", None)
+        if proof is not None or pow_time is not None:
+            proof_text = (
+                f"{proof:.2f} s / "
+                f"{pow_time:.2f} s" if proof is not None and pow_time is not None
+                else (f"{proof:.2f} s / {PLACEHOLDER}" if proof is not None else f"{PLACEHOLDER} / {pow_time:.2f} s")
+            )
+        else:
+            proof_text = PLACEHOLDER
+        drop_reason = status.get("last_drop_reason")
         return _rows(
             [
                 ("Band", band if band is not None else "Not set"),
                 ("Hash Rate", f"{rate:.1f} /s" if rate else "Not measured"),
                 ("Inclusion Delay", f"{delay} blocks" if delay is not None else "Not measured"),
+                ("Fair Interval", fair_text),
+                ("Next Due", due_text),
+                ("Queue Depth", queue_text),
+                ("In-Flight", in_flight_text),
+                ("Build", build_text),
+                ("Record Read", record_text),
+                ("Proof / PoW", proof_text),
+                ("Last Drop", drop_reason or PLACEHOLDER),
             ]
         )
 

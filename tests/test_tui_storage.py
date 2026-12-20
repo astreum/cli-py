@@ -96,6 +96,37 @@ class StoragePageTests(unittest.TestCase):
         self.assertIn("125.5 /s", self.row(text, "Hash Rate"))
         self.assertIn("2 blocks", self.row(text, "Inclusion Delay"))
 
+    def test_page_shows_claim_worker_status(self):
+        self.app.node.storage_claim_status = {
+            "fair_interval": 1712,
+            "queue_min_due": 26000,
+            "next_due_eta_blocks": 120,
+            "queue_len": 42,
+            "in_flight": {
+                "status": "pending",
+                "sent_height": 25800,
+                "age_blocks": 3,
+                "attempts": 0,
+            },
+            "build_total": 2,
+            "build_done": 1,
+            "build_elapsed_s": 4.5,
+            "last_drop_reason": "plan stale",
+        }
+        self.app.node.storage_claim_record_ema = 2.25
+        self.app.node.storage_claim_proof_ema = 0.02
+        self.app.node.storage_claim_pow_ema = 1.5
+        _, text = page_text(self.app)
+        self.assertIn("1712", self.row(text, "Fair Interval"))
+        self.assertIn("#26000", self.row(text, "Next Due"))
+        self.assertIn("~120 blocks", self.row(text, "Next Due"))
+        self.assertTrue(self.row(text, "Queue Depth").rstrip().endswith("42"))
+        self.assertIn("pending at #25800", self.row(text, "In-Flight"))
+        self.assertIn("1/2", self.row(text, "Build"))
+        self.assertIn("2.25 s", self.row(text, "Record Read"))
+        self.assertIn("0.02 s / 1.50 s", self.row(text, "Proof / PoW"))
+        self.assertIn("plan stale", self.row(text, "Last Drop"))
+
     def test_page_shows_claim_totals(self):
         _, text = page_text(self.app)
         self.assertTrue(self.row(text, "Sent").rstrip().endswith("10"))
