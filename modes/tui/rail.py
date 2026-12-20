@@ -25,6 +25,7 @@ RAIL_ITEMS: Tuple[RailItem, ...] = (
     RailItem("Search", "search"),
     RailItem("Accounts", "account_list"),
     RailItem("Terminal", "terminal"),
+    RailItem("Envs", "environments"),
     RailItem("Storage", "storage"),
     RailItem("Settings", "settings"),
     RailItem("Quit", None),
@@ -43,6 +44,7 @@ PARENT_VIEW = {
     "account_search": "search",
     "transaction_search": "search",
     "account_detail": "account_list",
+    "environment": "environments",
 }
 
 

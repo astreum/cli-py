@@ -30,6 +30,8 @@ from modes.tui.pages.search import SearchPage
 from modes.tui.pages.settings import SettingsPage
 from modes.tui.pages.storage import StoragePage
 from modes.tui.pages.terminal import TerminalPage
+from modes.tui.pages.environment import EnvironmentPage
+from modes.tui.pages.environments import EnvironmentsPage
 from modes.tui.pages.block_view import BlockSearchPage
 from modes.tui.pages.transaction_search import TransactionSearchPage
 
@@ -94,6 +96,8 @@ class App:
             "block_search": BlockSearchPage(),
             "transaction_search": TransactionSearchPage(),
             "terminal": TerminalPage(),
+            "environments": EnvironmentsPage(),
+            "environment": EnvironmentPage(),
             "storage": StoragePage(),
             "settings": SettingsPage(),
         }

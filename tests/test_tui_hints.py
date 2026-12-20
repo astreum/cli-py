@@ -34,7 +34,7 @@ def make_app(focus_region="main", rail_index=None, input_focus=False,
 class HintLineTests(unittest.TestCase):
     # app is built with App.__new__(App) and a one-element page.
     def test_rail_hint_names_the_item(self):
-        app = make_app(focus_region="rail", rail_index=5)
+        app = make_app(focus_region="rail", rail_index=6)
         line = build_hint_line(app, 100)
         self.assertEqual(
             visible(line),
@@ -42,6 +42,12 @@ class HintLineTests(unittest.TestCase):
         )
         self.assertTrue(line.startswith(STYLES.muted))
 
+    def test_envs_rail_hint_names_envs(self):
+        app = make_app(focus_region="rail", rail_index=4)
+        self.assertEqual(
+            visible(build_hint_line(app, 100)),
+            "Envs  [ENTER] Open  [TAB] Back",
+        )
 
     def test_input_hint(self):
         app = make_app(input_focus=True, element=PageElement("Name", input=[""]))
@@ -77,7 +83,7 @@ class HintLineTests(unittest.TestCase):
         )
 
     def test_quit_rail_hint(self):
-        app = make_app(focus_region="rail", rail_index=6)
+        app = make_app(focus_region="rail", rail_index=7)
         self.assertEqual(
             visible(build_hint_line(app, 100)),
             "Quit  [ENTER] Quit  [TAB] Back",
@@ -113,7 +119,7 @@ class HintLineTests(unittest.TestCase):
         self.assertTrue(visible(build_hint_line(app, 100)).startswith("custom hint"))
 
     def test_rail_focus_ignores_page_hint(self):
-        app = make_app(focus_region="rail", rail_index=5)
+        app = make_app(focus_region="rail", rail_index=6)
         app.pages["p"].hint = lambda app: "custom hint"
         self.assertTrue(
             visible(build_hint_line(app, 100)).startswith("Settings  [ENTER] Open")
