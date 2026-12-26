@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import contextlib
+import io
 import os
 import string
 from dataclasses import dataclass
@@ -30,6 +32,7 @@ class EnvDefinition:
 class EvalOutcome:
     items: Tuple[Expr, ...] = ()
     error: Optional[str] = None
+    prints: Tuple[str, ...] = ()
 
 
 def _is_nil(expr: Optional[Expr]) -> bool:
@@ -200,12 +203,14 @@ class Session:
         base_path: Optional[Path],
         base_name: str,
         doc_hash: bytes,
+        base_source: Optional[str] = None,
     ) -> None:
         self.machine = machine
         self.base = base
         self.base_path = base_path
         self.base_name = base_name
         self.doc_hash = doc_hash
+        self.base_source = base_source
         self._channels: dict[str, Env] = {}
         self._sources: dict[str, dict[str, str]] = {}
         self._env_hash = self.machine.snapshot_env(self.base)
@@ -223,6 +228,13 @@ class Session:
             env = Env(parent=self.base)
             self._channels[name] = env
         return env
+
+    def reset_channel(self, name: str) -> Env:
+        self._sources.pop(name, None)
+        if name in self._channels:
+            self._channels[name] = Env(parent=self.base)
+            return self._channels[name]
+        return self.channel(name)
 
     def source_for(self, channel: str, name: str) -> Optional[str]:
         return self._sources.get(channel, {}).get(name)
@@ -255,8 +267,10 @@ class Session:
             old_source = sources.pop(def_name, None)
 
         stack: List[Expr] = []
+        captured = io.StringIO()
         try:
-            result = evaluation(self.machine, expr, stack, channel_env)
+            with contextlib.redirect_stdout(captured):
+                result = evaluation(self.machine, expr, stack, channel_env)
         except Exception as exc:
             if def_name is not None:
                 channel_env.data.pop(def_name, None)
@@ -266,7 +280,8 @@ class Session:
                         sources[def_name] = old_source
             if not sources:
                 self._sources.pop(channel, None)
-            return EvalOutcome(error=str(exc))
+            prints = tuple(captured.getvalue().splitlines())
+            return EvalOutcome(error=str(exc), prints=prints)
 
         if def_name is not None:
             if def_name in channel_env.data:
@@ -278,7 +293,97 @@ class Session:
         if not sources:
             self._sources.pop(channel, None)
         items = tuple(stack if result is None else result)
-        return EvalOutcome(items=items)
+        prints = tuple(captured.getvalue().splitlines())
+        return EvalOutcome(items=items, prints=prints)
+
+    def run_document(self, channel: str, source: str) -> EvalOutcome:
+        try:
+            definitions = parse_env_document(source)
+        except SessionError as exc:
+            return EvalOutcome(error=str(exc))
+        env = self.reset_channel(channel)
+        sources: dict[str, str] = {}
+        self._sources[channel] = sources
+        prints: List[str] = []
+        last_stack: List[Expr] = []
+        try:
+            for definition in definitions:
+                stack: List[Expr] = []
+                captured = io.StringIO()
+                try:
+                    with contextlib.redirect_stdout(captured):
+                        result = evaluation(
+                            self.machine, definition.form, stack, env
+                        )
+                except Exception as exc:
+                    prints.extend(captured.getvalue().splitlines())
+                    return EvalOutcome(
+                        error=(
+                            f"Failed to evaluate definition "
+                            f"'{definition.name}': {exc}"
+                        ),
+                        prints=tuple(prints),
+                    )
+                prints.extend(captured.getvalue().splitlines())
+                if definition.name not in env.data:
+                    return EvalOutcome(
+                        error=(
+                            f"Failed to evaluate definition "
+                            f"'{definition.name}': definition did not bind"
+                        ),
+                        prints=tuple(prints),
+                    )
+                sources[definition.name] = str(definition.form)
+                last_stack = stack if result is None else result
+            return EvalOutcome(items=tuple(last_stack), prints=tuple(prints))
+        finally:
+            if not sources:
+                self._sources.pop(channel, None)
+
+    def create_app_machine(
+        self,
+        source: str,
+        *,
+        console_stream: Any,
+    ) -> Optional[Tuple[Machine, Env]]:
+        """Return a fresh (machine, env) app pair for the document."""
+        if self.base_source is None:
+            raise SessionError("Base environment source is unavailable.")
+        document_definitions = parse_env_document(source)
+        base_definitions = parse_env_document(self.base_source)
+        machine = Machine(
+            node=self.machine.node,
+            mode="dynamic",
+            meter_limit=None,
+            console_stream=console_stream,
+        )
+        base_env = Env()
+        for definition in base_definitions:
+            try:
+                evaluation(machine, definition.form, [], base_env)
+            except Exception as exc:
+                raise SessionError(
+                    f"Failed to evaluate definition '{definition.name}': {exc}"
+                ) from exc
+            if definition.name not in base_env.data:
+                raise SessionError(
+                    f"Failed to evaluate definition '{definition.name}': "
+                    "definition did not bind"
+                )
+        document_env = Env(parent=base_env)
+        for definition in document_definitions:
+            try:
+                evaluation(machine, definition.form, [], document_env)
+            except Exception as exc:
+                raise SessionError(
+                    f"Failed to evaluate definition '{definition.name}': {exc}"
+                ) from exc
+            if definition.name not in document_env.data:
+                raise SessionError(
+                    f"Failed to evaluate definition '{definition.name}': "
+                    "definition did not bind"
+                )
+        return (machine, document_env)
 
     def promote(self, channel: str, name: str) -> None:
         if name in self.base.data:
@@ -357,4 +462,5 @@ def create_session(
         base_path=base_path,
         base_name=base_name,
         doc_hash=doc_hash,
+        base_source=source_text,
     )

@@ -42,8 +42,15 @@ class HintLineTests(unittest.TestCase):
         )
         self.assertTrue(line.startswith(STYLES.muted))
 
-    def test_envs_rail_hint_names_envs(self):
+    def test_studio_rail_hint_names_studio(self):
         app = make_app(focus_region="rail", rail_index=4)
+        self.assertEqual(
+            visible(build_hint_line(app, 100)),
+            "Studio  [ENTER] Open  [TAB] Back",
+        )
+
+    def test_envs_rail_hint_names_envs(self):
+        app = make_app(focus_region="rail", rail_index=3)
         self.assertEqual(
             visible(build_hint_line(app, 100)),
             "Envs  [ENTER] Open  [TAB] Back",

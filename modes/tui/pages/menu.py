@@ -149,6 +149,7 @@ class MenuPage(BasePage):
         self._refresh_interval = refresh_interval
         self._snapshot: Optional[HomeSnapshot] = None
         self._snapshot_version = 0
+        self._drawn_snapshot_version = 0
         self._lock = threading.Lock()
         self._stop_event: Optional[threading.Event] = None
         self._thread: Optional[threading.Thread] = None
@@ -219,11 +220,20 @@ class MenuPage(BasePage):
             if key != self._lines_key or not self._card.lines:
                 self._card.lines = self._lines_from_snapshot(snapshot, cols)
                 self._lines_key = key
+                with self._lock:
+                    self._drawn_snapshot_version = version
         else:
             snapshot = self._collect_snapshot(app)
             self._card.lines = self._lines_from_snapshot(snapshot, cols)
             self._lines_key = None
         self.elements = [self._card]
+
+    def poll(self, app=None, now=None) -> bool:
+        thread = self._thread
+        if thread is None or not thread.is_alive():
+            return False
+        with self._lock:
+            return self._snapshot_version != self._drawn_snapshot_version
 
     def on_enter(self, app=None) -> None:
         """Advance the greeting when the user returns to Home."""

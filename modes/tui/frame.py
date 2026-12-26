@@ -42,25 +42,38 @@ def fit_visible(text: str, width: int) -> str:
     """
     if width <= 0:
         return ""
+    if "\x1b" not in text:
+        if len(text) == width:
+            return text
+        if len(text) < width:
+            return text + " " * (width - len(text))
+        return text[:width] + RESET
     out: List[str] = []
     visible = 0
     index = 0
-    truncated = False
     length = len(text)
-    while index < length:
-        if visible >= width:
-            truncated = True
-            break
-        match = ANSI_RE.match(text, index)
-        if match is not None:
-            out.append(match.group())
-            index = match.end()
-        else:
+    while index < length and visible < width:
+        if text[index] == "\x1b":
+            match = ANSI_RE.match(text, index)
+            if match is not None:
+                out.append(match.group())
+                index = match.end()
+                continue
             out.append(text[index])
             visible += 1
             index += 1
+            continue
+        next_escape = text.find("\x1b", index)
+        if next_escape == -1:
+            next_escape = length
+        take = min(next_escape - index, width - visible)
+        out.append(text[index : index + take])
+        visible += take
+        index += take
+        if index < next_escape:
+            break
     result = "".join(out)
-    if truncated:
+    if index < length:
         result += RESET
     if visible < width:
         result += " " * (width - visible)

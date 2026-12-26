@@ -6,6 +6,8 @@ from cryptography.hazmat.primitives.asymmetric import ed25519
 
 from utils.config import (
     load_validator_private_key,
+    resolve_tui_fps,
+    resolve_tui_view,
     update_cli_settings,
     update_node_settings,
 )
@@ -25,10 +27,28 @@ class SettingsPage(BasePage):
     MACHINE_OPTION_INDEX = 11
     MACHINE_SAVE_INDEX = 12
     THEME_OPTION_INDEX = 14
-    APPEARANCE_SAVE_INDEX = 15
+    TUI_FPS_INDEX = 15
+    SHOW_EDITOR_INDEX = 16
+    SHOW_TERMINAL_INDEX = 17
+    SHOW_CONSOLE_INDEX = 18
+    LAYOUT_INDEX = 19
+    APPEARANCE_SAVE_INDEX = 20
+
+    LAYOUT_LABELS = {
+        "rows": "Rows",
+        "cols": "Cols",
+        "main_left": "Main left",
+    }
+    LAYOUT_VALUES = {label: value for value, label in LAYOUT_LABELS.items()}
 
     def __init__(self) -> None:
         super().__init__(title="Settings")
+
+    def on_enter(self, app=None) -> None:
+        self.elements = []
+        self.index = 0
+        if app is not None:
+            self.load_elements(app=app)
 
     def _element(self, label: str) -> PageElement:
         for element in self.elements:
@@ -86,6 +106,30 @@ class SettingsPage(BasePage):
                     selected=self._saved_theme_index(app),
                 ),
                 PageElement(
+                    label="TUI Frame Rate (fps)",
+                    input=[str(resolve_tui_fps(app.configs))],
+                ),
+                PageElement(
+                    label="Show Editor",
+                    options=["Off", "On"],
+                    selected=self._show_index(app, "editor"),
+                ),
+                PageElement(
+                    label="Show Terminal",
+                    options=["Off", "On"],
+                    selected=self._show_index(app, "terminal"),
+                ),
+                PageElement(
+                    label="Show Console",
+                    options=["Off", "On"],
+                    selected=self._show_index(app, "console"),
+                ),
+                PageElement(
+                    label="Layout",
+                    options=["Rows", "Cols", "Main left"],
+                    selected=self._layout_index(app),
+                ),
+                PageElement(
                     label="Save Appearance Settings",
                     action=self._handle_appearance_save,
                     enabled=lambda: self._appearance_dirty(app),
@@ -134,16 +178,77 @@ class SettingsPage(BasePage):
     def _saved_theme_index(self, app: "App") -> int:
         return THEMES.index(self._saved_theme(app))
 
+    def _saved_view(self, app: "App"):
+        return resolve_tui_view(app.configs)
+
+    def _show_index(self, app: "App", pane: str) -> int:
+        visible, _ = self._saved_view(app)
+        return 1 if pane in visible else 0
+
+    def _layout_index(self, app: "App") -> int:
+        _, layout = self._saved_view(app)
+        labels = ["Rows", "Cols", "Main left"]
+        return labels.index(self.LAYOUT_LABELS[layout])
+
     def _appearance_dirty(self, app: "App") -> bool:
-        selected = self._element("Theme").selected_option
-        return selected is None or selected.lower() != self._saved_theme(app)
+        theme = self._element("Theme").selected_option
+        if theme is None or theme.lower() != self._saved_theme(app):
+            return True
+        fps_element = self._element("TUI Frame Rate (fps)")
+        raw_fps = fps_element.input[0].strip() if fps_element.input else ""
+        if raw_fps and raw_fps != str(resolve_tui_fps(app.configs)):
+            return True
+        visible, layout = self._saved_view(app)
+        for label, pane in (
+            ("Show Editor", "editor"),
+            ("Show Terminal", "terminal"),
+            ("Show Console", "console"),
+        ):
+            selected = self._element(label).selected_option == "On"
+            if selected != (pane in visible):
+                return True
+        layout_selected = self._element("Layout").selected_option
+        if layout_selected != self.LAYOUT_LABELS[layout]:
+            return True
+        return False
 
     def _handle_appearance_save(self, app: "App") -> None:
         selected = self._element("Theme").selected_option
         theme = (selected or DEFAULT_THEME).lower()
         if theme not in THEMES:
             theme = DEFAULT_THEME
-        values = {"theme": theme}
+        fps_element = self._element("TUI Frame Rate (fps)")
+        raw_fps = fps_element.input[0].strip() if fps_element.input else ""
+        if raw_fps == "":
+            fps = resolve_tui_fps(app.configs)
+        else:
+            try:
+                fps = int(raw_fps)
+            except (TypeError, ValueError):
+                app.flash("tui frame rate must be a number", "error")
+                return
+            if fps < 5:
+                app.flash("tui frame rate must be at least 5", "error")
+                return
+            if fps > 60:
+                app.flash("tui frame rate must be at most 60", "error")
+                return
+        editor = self._element("Show Editor").selected_option == "On"
+        terminal = self._element("Show Terminal").selected_option == "On"
+        console = self._element("Show Console").selected_option == "On"
+        if not (editor or terminal or console):
+            app.flash("At least one pane must stay visible.", "error")
+            return
+        layout_label = self._element("Layout").selected_option
+        layout = self.LAYOUT_VALUES.get(layout_label, "rows")
+        values = {
+            "theme": theme,
+            "tui_fps": fps,
+            "tui_show_editor": editor,
+            "tui_show_terminal": terminal,
+            "tui_show_console": console,
+            "tui_layout": layout,
+        }
         try:
             update_cli_settings(app.data_dir, values)
         except (OSError, ValueError, AttributeError, TypeError) as exc:

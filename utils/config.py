@@ -11,6 +11,12 @@ SETTINGS_FILE_NAME = "settings.json"
 LATEST_BLOCK_HASH_FILE_NAME = "latest_block_hash.bin"
 REDACTED = "<redacted>"
 
+TUI_LAYOUTS = ("rows", "cols", "main_left")
+TUI_PANES = ("editor", "terminal", "console")
+TUI_FPS_MIN = 5
+TUI_FPS_MAX = 60
+TUI_DEFAULT_FPS = 30
+
 
 def redact_config(node_config: dict[str, Any]) -> dict[str, Any]:
     """Return a copy of the node settings with secret values masked.
@@ -84,6 +90,11 @@ def load_config(data_dir: Path) -> dict[str, Any]:
         "on_startup_verify_blockchain": False,
         "latest_block_hash_poll_interval": 10.0,
         "theme": "mono",
+        "tui_fps": TUI_DEFAULT_FPS,
+        "tui_show_editor": True,
+        "tui_show_terminal": False,
+        "tui_show_console": False,
+        "tui_layout": "rows",
     }
     
     for k, v in default_cli_configs.items():
@@ -112,6 +123,54 @@ def save_config(data_dir: Path, config: dict[str, Any]) -> None:
         json.dumps(config, indent=2, sort_keys=True),
         encoding="utf-8",
     )
+
+
+def _cli_config(configs: Any) -> dict[str, Any]:
+    if not isinstance(configs, dict):
+        return {}
+    cli = configs.get("cli")
+    if isinstance(cli, dict):
+        return cli
+    if "cli" not in configs and any(
+        str(key).startswith("tui_") or key == "theme" for key in configs
+    ):
+        return configs
+    return {}
+
+
+def resolve_tui_view(configs: Any) -> tuple[tuple[str, ...], str]:
+    """Return normalized visible panes and layout preference from configs."""
+    cli = _cli_config(configs)
+
+    def flag(key: str, default: bool) -> bool:
+        value = cli.get(key, default)
+        return value if isinstance(value, bool) else default
+
+    flags = {
+        "editor": flag("tui_show_editor", True),
+        "terminal": flag("tui_show_terminal", False),
+        "console": flag("tui_show_console", False),
+    }
+    visible = tuple(pane for pane in TUI_PANES if flags[pane])
+    if not visible:
+        visible = ("editor",)
+    layout = cli.get("tui_layout", "rows")
+    if not isinstance(layout, str) or layout not in TUI_LAYOUTS:
+        layout = "rows"
+    return visible, layout
+
+
+def resolve_tui_fps(configs: Any) -> int:
+    """Return the clamped TUI frame rate, or 30 when missing/invalid."""
+    cli = _cli_config(configs)
+    value = cli.get("tui_fps", TUI_DEFAULT_FPS)
+    if isinstance(value, bool) or not isinstance(value, int):
+        return TUI_DEFAULT_FPS
+    if value < TUI_FPS_MIN:
+        return TUI_FPS_MIN
+    if value > TUI_FPS_MAX:
+        return TUI_FPS_MAX
+    return value
 
 
 def _update_settings_section(

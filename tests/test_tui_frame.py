@@ -1,5 +1,6 @@
 import re
 import sys
+import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -11,9 +12,12 @@ if str(ROOT) not in sys.path:
 
 from modes.tui.base import BasePage
 from modes.tui.element import PageElement
-from modes.tui.frame import build_frame, visible_width
+from modes.tui.frame import build_frame, fit_visible, visible_width
 from modes.tui.model import App
 from modes.tui.pages.menu import MenuPage
+from modes.tui.pages.studio import StudioPage
+from modes.tui.styles import RESET
+from utils.session import create_session
 
 
 def visible(text):
@@ -42,6 +46,22 @@ def make_app(elements=None, title="Page", view="settings"):
         latest_block=None,
     )
     return app
+
+
+class FitVisibleTests(unittest.TestCase):
+    def test_plain_text_exact_pad_and_truncate(self):
+        self.assertEqual(fit_visible("abcd", 4), "abcd")
+        self.assertEqual(fit_visible("ab", 4), "ab  ")
+        self.assertEqual(fit_visible("abcdef", 4), "abcd" + RESET)
+
+    def test_styled_text_keeps_codes_and_resets_on_truncation(self):
+        line = "\x1b[31mabc\x1b[0m"
+        self.assertEqual(fit_visible(line, 2), "\x1b[31mab" + RESET)
+        self.assertEqual(fit_visible(line, 3), "\x1b[31mabc" + RESET)
+        self.assertEqual(
+            fit_visible(line, 4), "\x1b[31mabc\x1b[0m "
+        )
+        self.assertEqual(visible_width(fit_visible(line, 4)), 4)
 
 
 class FrameShapeTests(unittest.TestCase):
@@ -162,8 +182,8 @@ class FrameShapeTests(unittest.TestCase):
         app.body_offset = 10
         long_page = BasePage(title="")
         long_page.elements = [PageElement(label="", body="\n".join(["x"] * 30), enabled=False)]
-        app.pages["terminal"] = long_page
-        app.go_to("terminal")
+        app.pages["long"] = long_page
+        app.go_to("long")
         content = long_page.render()
         frame = build_frame(app, 80, 14)
         self.assertEqual(app.body_offset, 0)
@@ -195,3 +215,107 @@ class FrameShapeTests(unittest.TestCase):
         app.pages["settings"].elements[0].input_index = (20, 0)
         frame = build_frame(app, 80, 14)
         self.assertIsNone(frame.cursor)
+
+
+class StudioFrameTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.data_dir = Path(self._tmp.name)
+        (self.data_dir / "envs").mkdir()
+        (self.data_dir / "envs" / "base.aex").write_text(
+            "(1 'one def)\n", encoding="utf-8"
+        )
+
+    def make_studio(self, cli=None):
+        session = create_session(
+            self.data_dir,
+            {"cli": dict(cli or {}), "node": {}},
+            node=None,
+        )
+        app = App.__new__(App)
+        app.data_dir = self.data_dir
+        app.session = session
+        app.configs = {"cli": dict(cli or {}), "node": {}}
+        app.pages = {"studio": StudioPage(), "menu": BasePage(title="")}
+        app.pages["menu"].elements = [PageElement("M")]
+        app.active_view = "studio"
+        app.previous_view = None
+        app.focus_region = "main"
+        app.rail_index = None
+        app.input_focus = True
+        app.body_offset = 0
+        app.flash_message = None
+        app.flash_level = "info"
+        app.node = SimpleNamespace(
+            config=SimpleNamespace(chain="test"),
+            is_connected=True,
+            peers={},
+            latest_block_hash=None,
+            latest_block=None,
+        )
+        app.pages["studio"].load_elements(app=app)
+        return app
+
+    def test_three_pane_frame_fits_and_cursor_inside_editor(self):
+        for layout in ("rows", "cols", "main_left"):
+            cli = {
+                "tui_show_editor": True,
+                "tui_show_terminal": True,
+                "tui_show_console": True,
+                "tui_layout": layout,
+            }
+            app = self.make_studio(cli)
+            frame = build_frame(app, 100, 30)
+            self.assertEqual(len(frame.lines), 30)
+            self.assertTrue(
+                all(visible_width(line) == 100 for line in frame.lines)
+            )
+            self.assertIsNotNone(frame.cursor)
+            row, col = frame.cursor
+            self.assertLess(row, 29)
+            self.assertLess(col, 100)
+            text = visible("".join(frame.lines))
+            self.assertIn("EDITOR", text)
+            self.assertIn("TERMINAL", text)
+            self.assertIn("CONSOLE", text)
+
+    def test_studio_minimum_notice_path(self):
+        cli = {
+            "tui_show_editor": True,
+            "tui_show_terminal": True,
+            "tui_show_console": True,
+            "tui_layout": "rows",
+        }
+        app = self.make_studio(cli)
+        frame = build_frame(app, 60, 10)
+        self.assertEqual(len(frame.lines), 10)
+        self.assertTrue(
+            all(visible_width(line) == 60 for line in frame.lines)
+        )
+        text = visible("".join(frame.lines))
+        self.assertIn("Panes need a larger terminal.", text)
+        self.assertIsNone(frame.cursor)
+
+    def test_no_stale_pane_rows_after_toggle_and_on_enter(self):
+        app = self.make_studio(
+            {
+                "tui_show_editor": True,
+                "tui_show_terminal": True,
+                "tui_show_console": True,
+                "tui_layout": "cols",
+            }
+        )
+        page = app.pages["studio"]
+        build_frame(app, 100, 30)
+        page._toggle_terminal(app)
+        frame = build_frame(app, 100, 30)
+        text = visible("".join(frame.lines))
+        self.assertNotIn("TERMINAL", text)
+        self.assertIn("EDITOR", text)
+        page.on_enter(app)
+        frame = build_frame(app, 100, 30)
+        text = visible("".join(frame.lines))
+        self.assertNotIn("TERMINAL", text)
+        self.assertIn("CONSOLE", text)
+        self.assertIn("EDITOR", text)

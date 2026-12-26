@@ -586,6 +586,61 @@ class NavigationTests(DetailTestBase):
         self.assertEqual(navigated, [("account_detail", "account_list")])
 
 
+class AccountPollTests(DetailTestBase):
+    def test_poll_reports_open_refresh_and_publications_then_clears_after_render(self):
+        page = AccountDetailPage()
+        page._start_worker = lambda *args, **kwargs: None
+        page.load_elements(app=self.app)
+        self.assertFalse(page.poll(self.app, 0))
+
+        page.open_account(self.app, "alice", self.public_key_hex)
+        self.assertTrue(page.poll(self.app, 0))
+        page.render()
+        self.assertFalse(page.poll(self.app, 0))
+
+        generation = page._generation
+        body = BodySnapshot(status="ready", balance=1, counter=2, chain_id=7)
+        self.assertTrue(page._publish_body(generation, body))
+        self.assertTrue(page.poll(self.app, 0))
+        page.render()
+        self.assertFalse(page.poll(self.app, 0))
+
+        stale = generation - 1
+        self.assertFalse(page._publish_body(stale, body))
+        self.assertFalse(
+            page._publish_treasury(
+                stale, TreasurySnapshot(status="ready", balance=3)
+            )
+        )
+        self.assertFalse(page.poll(self.app, 0))
+
+        treasury = TreasurySnapshot(status="ready", balance=3)
+        self.assertTrue(page._publish_treasury(generation, treasury))
+        self.assertTrue(page.poll(self.app, 0))
+        page.render()
+        self.assertFalse(page.poll(self.app, 0))
+
+        page._refresh(self.app)
+        self.assertTrue(page.poll(self.app, 0))
+        page.render()
+        self.assertFalse(page.poll(self.app, 0))
+
+    def test_snapshots_keeps_three_tuple_and_render_records_versions(self):
+        page = self.make_ready_page()
+        snapshots = page._snapshots()
+        self.assertEqual(len(snapshots), 3)
+        target, body, treasury = snapshots
+        self.assertIsNotNone(target)
+        with_version = page._snapshots_with_version()
+        self.assertEqual(len(with_version), 4)
+        self.assertIsInstance(with_version[3], int)
+        self.assertIsNotNone(body)
+        self.assertIsNotNone(treasury)
+        page.render()
+        self.assertEqual(page._rendered_version, page._content_version)
+        self.assertFalse(page.poll(self.app, 0))
+
+
 class SubmitTests(DetailTestBase):
     def submit(self, page, tab, values, send_side_effect=None):
         if page._active_tab != TX_TABS.index(tab):

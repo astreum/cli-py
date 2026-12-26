@@ -14,7 +14,7 @@ from modes.tui.frame import build_frame, visible_width
 from modes.tui.model import App
 from modes.tui.pages.environment import EnvironmentPage
 from modes.tui.pages.environments import EnvironmentsPage
-from modes.tui.pages.terminal import TerminalPage
+from modes.tui.pages.studio import StudioPage
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 
@@ -51,36 +51,37 @@ class AppPageIntegrationTests(unittest.TestCase):
         }
         return App(data_dir=self.data_dir, configs=configs, node=self.node)
 
-    def test_app_registers_real_pages_and_terminal_channel(self):
+    def test_app_registers_real_pages_and_studio_channel(self):
         app = self.make_app()
-        self.assertIsInstance(app.pages["terminal"], TerminalPage)
+        self.assertNotIn("terminal", app.pages)
         self.assertIsInstance(app.pages["environments"], EnvironmentsPage)
         self.assertIsInstance(app.pages["environment"], EnvironmentPage)
-        self.assertEqual(app.session.channel_names(), ("terminal",))
+        self.assertIsInstance(app.pages["studio"], StudioPage)
+        self.assertEqual(app.session.channel_names(), ("studio",))
 
-    def test_go_to_terminal_focuses_prompt_and_esc_back(self):
+    def test_rail_opens_studio(self):
         app = self.make_app()
-        app.go_to("terminal", previous="menu")
-        self.assertTrue(app.input_focus)
-        app.handle_return()
-        self.assertFalse(app.input_focus)
-        self.assertEqual(app.active_view, "terminal")
-        app.handle_return()
-        self.assertEqual(app.active_view, "menu")
+        app.toggle_focus()
+        app.rail_index = 4
+        app.handle_enter()
+        self.assertEqual(
+            (app.active_view, app.focus_region, app.input_focus),
+            ("studio", "main", True),
+        )
 
-    def test_build_frame_renders_all_three_pages_within_pane_width(self):
+    def test_build_frame_renders_pages_within_pane_width(self):
         app = self.make_app()
         envs = self.data_dir / "envs"
         envs.mkdir(parents=True, exist_ok=True)
         other = envs / "other.aex"
         other.write_text("(1 'one def)\n", encoding="utf-8")
 
-        app.go_to("terminal", previous="menu")
+        app.go_to("studio", previous="menu")
         frame = build_frame(app, 100, 30)
-        self.assertIn("TERMINAL", visible("\n".join(frame.lines)))
+        self.assertIn("STUDIO", visible("\n".join(frame.lines)))
         self.assertTrue(all(visible_width(line) == 100 for line in frame.lines))
 
-        app.go_to("environments", previous="terminal")
+        app.go_to("environments", previous="studio")
         frame = build_frame(app, 100, 30)
         self.assertIn("ENVIRONMENTS", visible("\n".join(frame.lines)))
         self.assertTrue(all(visible_width(line) == 100 for line in frame.lines))
@@ -110,7 +111,7 @@ class AppPageIntegrationTests(unittest.TestCase):
         self.assertEqual(app.configs["cli"]["base_env"], "envs/other.aex")
         self.assertIn("Base env set to 'other.aex'", app.flash_message)
 
-        app.session.evaluate("terminal", "(2 'two def)")
+        app.session.evaluate("studio", "(2 'two def)")
         env_page = app.pages["environment"]
         env_page.open_doc(app, app.session.base_path)
         app.go_to("environment", previous="environments")

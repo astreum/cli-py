@@ -14,6 +14,7 @@ if str(ROOT) not in sys.path:
 from modes.tui.banner import build_banner_lines
 from modes.tui.model import App
 from modes.tui.pages.menu import (
+    HomeSnapshot,
     MenuPage,
     block_discount_rate,
     format_fees,
@@ -521,6 +522,48 @@ class HomeRefresherThreadTests(unittest.TestCase):
             self.assertIs(page._thread, thread)
         finally:
             page.stop_refresher()
+
+    def test_poll_reports_snapshot_version_once_until_render(self):
+        page = MenuPage(refresh_interval=60.0)
+        page._thread = mock.Mock()
+        page._thread.is_alive.return_value = True
+        with page._lock:
+            page._snapshot = HomeSnapshot(accounts=4)
+            page._snapshot_version = 1
+        page.load_elements(app=self.app)
+        self.assertEqual(page._drawn_snapshot_version, 1)
+        self.assertFalse(page.poll(self.app, 100.0))
+
+        with page._lock:
+            page._snapshot = HomeSnapshot(accounts=7)
+            page._snapshot_version = 2
+        self.assertTrue(page.poll(self.app, 100.0))
+        self.assertTrue(page.poll(self.app, 100.0))
+
+        page.load_elements(app=self.app)
+        text = "\n".join(visible(line) for line in page.render())
+        self.assertIn("7 Accounts", text)
+        self.assertEqual(page._drawn_snapshot_version, 2)
+        self.assertFalse(page.poll(self.app, 100.0))
+
+        page._thread.is_alive.return_value = False
+        with page._lock:
+            page._snapshot_version = 3
+        self.assertFalse(page.poll(self.app, 100.0))
+
+    def test_background_refresher_poll_dirty_flag_then_clear(self):
+        page = MenuPage(refresh_interval=60.0)
+        page.load_elements(app=self.app)
+        page.start_refresher(self.app)
+        try:
+            self.assertTrue(
+                self.wait_for(lambda: page.poll(self.app, time.monotonic()))
+            )
+            page.load_elements(app=self.app)
+            self.assertFalse(page.poll(self.app, time.monotonic()))
+        finally:
+            page.stop_refresher()
+        self.assertFalse(page.poll(self.app, time.monotonic()))
 
 
 if __name__ == "__main__":

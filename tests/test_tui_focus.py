@@ -15,7 +15,7 @@ def make_app(view="menu"):
     pages = {
         "menu": BasePage(title=""),
         "settings": BasePage(title="Settings"),
-        "terminal": BasePage(title="Terminal"),
+        "environments": BasePage(title="Environments"),
     }
     for page in pages.values():
         page.elements = [PageElement("A")]
@@ -92,7 +92,7 @@ class FocusTests(unittest.TestCase):
         app.handle_enter()
         self.assertEqual(
             (app.active_view, app.previous_view, app.focus_region),
-            ("terminal", "settings", "main"),
+            ("environments", "settings", "main"),
         )
 
     def test_rail_quit_sets_exit(self):

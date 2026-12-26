@@ -67,9 +67,9 @@ class AppSessionTests(unittest.TestCase):
             **kwargs,
         )
 
-    def test_app_creates_session_and_registers_terminal_channel(self):
+    def test_app_creates_session_and_registers_studio_channel(self):
         app = self.make_app()
-        self.assertEqual(app.session.channel_names(), ("terminal",))
+        self.assertEqual(app.session.channel_names(), ("studio",))
         base = self.data_dir / "envs" / "base.aex"
         self.assertTrue(base.exists())
         self.assertEqual(base.read_text(encoding="utf-8"), "")
@@ -82,7 +82,10 @@ class AppSessionTests(unittest.TestCase):
             self.make_app(env_value="(1 'one def)")
         create.assert_called_once()
         self.assertEqual(create.call_args.kwargs.get("env_value"), "(1 'one def)")
-        fake_session.channel.assert_called_once_with("terminal")
+        self.assertEqual(
+            [call.args for call in fake_session.channel.call_args_list],
+            [("studio",)],
+        )
 
 
 class MainEnvFlagTests(unittest.TestCase):

@@ -28,8 +28,8 @@ class RailItemsTests(unittest.TestCase):
                 "Home",
                 "Search",
                 "Accounts",
-                "Terminal",
                 "Envs",
+                "Studio",
                 "Storage",
                 "Settings",
                 "Quit",
@@ -39,20 +39,23 @@ class RailItemsTests(unittest.TestCase):
     def test_views(self):
         self.assertEqual(RAIL_ITEMS[0].view, "menu")
         self.assertEqual(RAIL_ITEMS[1].view, "search")
-        self.assertEqual(RAIL_ITEMS[4].view, "environments")
+        self.assertEqual(RAIL_ITEMS[3].view, "environments")
+        self.assertEqual(RAIL_ITEMS[4].view, "studio")
         self.assertIsNone(RAIL_ITEMS[7].view)
         self.assertEqual(RAIL_ITEMS[7].label, "Quit")
 
     def test_view_mapping(self):
         self.assertEqual(rail_index_for_view("menu"), 0)
+        self.assertEqual(rail_index_for_view("studio"), 4)
         self.assertEqual(rail_index_for_view("storage"), 5)
         self.assertEqual(rail_index_for_view("settings"), 6)
-        self.assertEqual(rail_index_for_view("environments"), 4)
-        self.assertEqual(rail_index_for_view("environment"), 4)
+        self.assertEqual(rail_index_for_view("environments"), 3)
+        self.assertEqual(rail_index_for_view("environment"), 3)
         self.assertEqual(rail_index_for_view("block_search"), 1)
         self.assertEqual(rail_index_for_view("account_search"), 1)
         self.assertEqual(rail_index_for_view("transaction_search"), 1)
         self.assertEqual(rail_index_for_view("account_detail"), 2)
+        self.assertIsNone(rail_index_for_view("terminal"))
         self.assertIsNone(rail_index_for_view("not_a_page"))
 
 
@@ -83,8 +86,8 @@ class RailStateTests(unittest.TestCase):
 
     def test_quit_bottom_rule_is_hidden_under_quit_selection(self):
         rows = build_rail_rows(24, active_index=0, focused_index=7)
-        self.assertIsNotNone(rows[15].divider)
-        self.assertFalse(rows[15].separator)
+        self.assertIsNotNone(rows[17].divider)
+        self.assertFalse(rows[17].separator)
 
     def test_rail_chrome_follows_theme(self):
         self.addCleanup(STYLES.apply_theme, "mono")

@@ -1,3 +1,5 @@
+import contextlib
+import io
 import os
 import tempfile
 import unittest
@@ -5,6 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from astreum.expression import get_expr_tag, int_, str_
+from astreum.machine.evaluator import evaluation as real_evaluation
 from astreum.machine.tokenizer import tokenize
 from astreum.machine.parser import parse
 
@@ -223,6 +226,16 @@ class ChannelTests(SessionTestCase):
         self.assertEqual(session.channel_names(), ("terminal", "studio"))
         self.assertIs(session.channel("terminal"), terminal)
 
+    def test_reset_channel_clears_data_and_sources(self):
+        session = self.make_session()
+        session.evaluate("terminal", "(1 'x def)")
+        session.channel("studio")
+        env = session.reset_channel("terminal")
+        self.assertEqual(env.data, {})
+        self.assertIs(env, session.channel("terminal"))
+        self.assertIsNone(session.source_for("terminal", "x"))
+        self.assertEqual(session.channel_names(), ("terminal", "studio"))
+
 
 class EvaluateTests(SessionTestCase):
     def test_expression_returns_whole_stack_items(self):
@@ -303,6 +316,72 @@ class EvaluateTests(SessionTestCase):
         self.assertIsNone(outcome.error)
         self.assertEqual(len(outcome.items), 1)
         self.assertEqual(str(outcome.items[0]), "nil")
+
+    def test_evaluate_captures_prints_and_stdout_is_clean(self):
+        session = self.make_session()
+        outer = io.StringIO()
+        with contextlib.redirect_stdout(outer):
+            outcome = session.evaluate("terminal", '("hi" println)')
+        self.assertIsNone(outcome.error)
+        self.assertEqual(len(outcome.prints), 1)
+        self.assertIn("hi", outcome.prints[0])
+        self.assertEqual(outer.getvalue(), "")
+
+
+class RunDocumentTests(SessionTestCase):
+    def test_run_document_binds_defs_into_reset_channel(self):
+        session = self.make_session()
+        session.evaluate("studio", "(1 'stale def)")
+        outcome = session.run_document("studio", "(1 'a def)\n(2 'b def)")
+        self.assertIsNone(outcome.error)
+        data = session.channel("studio").data
+        self.assertNotIn("stale", data)
+        self.assertEqual(str(data["a"]), "1")
+        self.assertEqual(str(data["b"]), "2")
+        self.assertEqual(session.source_for("studio", "a"), "(1 (' a) def)")
+        self.assertEqual(session.source_for("studio", "b"), "(2 (' b) def)")
+        self.assertEqual(outcome.items, ())
+
+    def test_run_document_rejects_loader_form(self):
+        session = self.make_session()
+        outcome = session.run_document("studio", "((1 2 +) calc_sum def)")
+        self.assertIsNotNone(outcome.error)
+        self.assertIn("Invalid definition form", outcome.error)
+
+    def test_run_document_stops_at_first_failure_and_names_def(self):
+        session = self.make_session()
+        calls = []
+
+        def evaluate_until_second(machine, expr, stack, env):
+            calls.append(str(expr))
+            if len(calls) == 2:
+                raise RuntimeError("boom")
+            return real_evaluation(machine, expr, stack, env)
+
+        with mock.patch(
+            "utils.session.evaluation", side_effect=evaluate_until_second
+        ):
+            outcome = session.run_document("studio", "(1 'a def)\n(2 'b def)")
+        self.assertEqual(outcome.error, "Failed to evaluate definition 'b': boom")
+        self.assertIn("a", session.channel("studio").data)
+        self.assertNotIn("b", session.channel("studio").data)
+
+    def test_run_document_empty_source_is_valid(self):
+        session = self.make_session()
+        session.evaluate("studio", "(1 'stale def)")
+        outcome = session.run_document("studio", "")
+        self.assertIsNone(outcome.error)
+        self.assertEqual(session.channel("studio").data, {})
+        self.assertEqual(outcome, EvalOutcome())
+
+    def test_run_document_captures_prints(self):
+        session = self.make_session()
+        outcome = session.run_document(
+            "studio", "((\"hi\" println 1) 'a def)"
+        )
+        self.assertIsNone(outcome.error)
+        self.assertEqual(len(outcome.prints), 1)
+        self.assertIn("hi", outcome.prints[0])
 
 
 class PromotionTests(SessionTestCase):

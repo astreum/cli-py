@@ -222,6 +222,34 @@ class RunTuiQuitTests(unittest.TestCase):
         page.start_refresher.assert_called_once_with(self.app)
         page.stop_refresher.assert_called_once_with()
 
+    def test_content_tick_does_not_run_after_poll_requests_exit(self):
+        self.app.should_exit = False
+        self.app.active_view = "p"
+        clock = [100.0]
+
+        def poll(app_arg, now):
+            app_arg.should_exit = True
+            clock[0] += 1.0
+            return False
+
+        self.app.pages = {"p": SimpleNamespace(poll=poll)}
+        keyboard = self.mocks["KeyboardInput"].return_value.__enter__.return_value
+        keyboard.read_event.return_value = None
+        with mock.patch("modes.tui.model.render_content") as render_content, \
+             mock.patch("modes.tui.model.show_start_screen"), \
+             mock.patch("modes.tui.model.show_stop_screen"), \
+             mock.patch(
+                 "modes.tui.model.time.monotonic",
+                 side_effect=lambda: clock[0],
+             ), \
+             mock.patch("modes.tui.model.time.sleep"):
+            code, out = self.run_tui()
+        self.assertEqual(code, 0)
+        render_content.assert_not_called()
+        self.assertEqual(self.mocks["render_app"].call_count, 1)
+        self.mocks["shutdown_node"].assert_called_once()
+        self.assertIn(RESTORE, out)
+
 
 class AppTrackerStartTests(unittest.TestCase):
     def setUp(self):

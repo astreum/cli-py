@@ -8,6 +8,7 @@ from typing import Any, Callable, List, Optional, Tuple
 from utils.config import (
     load_validator_private_key,
     persist_node_latest_block_hash,
+    resolve_tui_fps,
     update_node_settings,
 )
 from utils.latest_block import start_latest_block_hash_poller
@@ -19,7 +20,7 @@ from astreum.communication.node import connect_node
 from modes.tui.keys import MAX_SEQUENCE, parse_key
 from modes.tui.greetings import consume_first_boot
 from modes.tui.rail import RAIL_ITEMS, rail_index_for_view
-from modes.tui.render import FLASH_STYLES, render_app
+from modes.tui.render import FLASH_STYLES, render_app, render_content
 from modes.tui.splash import show_start_screen, show_stop_screen
 from modes.tui.styles import DEFAULT_THEME, STYLES
 from modes.tui.pages.accounts.detail import AccountDetailPage
@@ -29,9 +30,9 @@ from modes.tui.pages.menu import MenuPage
 from modes.tui.pages.search import SearchPage
 from modes.tui.pages.settings import SettingsPage
 from modes.tui.pages.storage import StoragePage
-from modes.tui.pages.terminal import TerminalPage
 from modes.tui.pages.environment import EnvironmentPage
 from modes.tui.pages.environments import EnvironmentsPage
+from modes.tui.pages.studio import StudioPage
 from modes.tui.pages.block_view import BlockSearchPage
 from modes.tui.pages.transaction_search import TransactionSearchPage
 
@@ -40,6 +41,25 @@ if os.name == "nt":
 else:
     import termios
     import tty
+
+
+# Named special keys shared by Windows extended codes and CSI sequences.
+# H and F map to home/end only on POSIX, where they are not arrow codes.
+SPECIAL_KEY_NAMES = {
+    "G": "home",
+    "O": "end",
+    "S": "delete",
+    "I": "page_up",
+    "Q": "page_down",
+    "1~": "home",
+    "7~": "home",
+    "4~": "end",
+    "3~": "delete",
+    "5~": "page_up",
+    "6~": "page_down",
+}
+if os.name != "nt":
+    SPECIAL_KEY_NAMES.update({"H": "home", "F": "end"})
 
 
 class App:
@@ -64,7 +84,7 @@ class App:
         self.session = create_session(
             data_dir, configs, node, env_value=env_value
         )
-        self.session.channel("terminal")
+        self.session.channel("studio")
         self.first_boot = consume_first_boot(self.data_dir)
         poll_interval = self.configs["cli"]["latest_block_hash_poll_interval"]
         self.stop_latest_block_poller = start_latest_block_hash_poller(
@@ -95,9 +115,9 @@ class App:
             "account_detail": AccountDetailPage(),
             "block_search": BlockSearchPage(),
             "transaction_search": TransactionSearchPage(),
-            "terminal": TerminalPage(),
             "environments": EnvironmentsPage(),
             "environment": EnvironmentPage(),
+            "studio": StudioPage(),
             "storage": StoragePage(),
             "settings": SettingsPage(),
         }
@@ -137,8 +157,14 @@ class App:
 
     def go_to(self, view: str, previous: Optional[str] = None) -> None:
         if view != self.active_view:
-            self.body_offset = 0
             pages = getattr(self, "pages", None)
+            old_page = (
+                pages.get(self.active_view) if isinstance(pages, dict) else None
+            )
+            leave = getattr(old_page, "on_leave", None)
+            if callable(leave):
+                leave(self)
+            self.body_offset = 0
             page = pages.get(view) if isinstance(pages, dict) else None
             hook = getattr(page, "on_enter", None)
             if callable(hook):
@@ -198,6 +224,13 @@ class App:
         self.focus_region = "main"
 
     def handle_special_key(self, code: str):
+        name = SPECIAL_KEY_NAMES.get(code)
+        if name is not None and self.focus_region == "main":
+            page = self.pages.get(self.active_view)
+            hook = getattr(page, "handle_special_key", None)
+            if callable(hook) and hook(self, name):
+                return
+
         direction_map = {
             'H': "up",
             'P': "down",
@@ -277,6 +310,12 @@ class App:
             self.activate_rail()
             return
 
+        if not self.input_focus:
+            page = self.pages.get(self.active_view)
+            hook = getattr(page, "handle_enter", None)
+            if callable(hook) and hook(self):
+                return
+
         element = self.element_in_focus()
         if element is None or not element.selectable:
             return
@@ -298,6 +337,20 @@ class App:
             element.action(app=self)
 
     def handle_delete(self):
+        if (
+            not self.input_focus
+            and getattr(self, "focus_region", "main") == "main"
+        ):
+            pages = getattr(self, "pages", None)
+            page = (
+                pages.get(self.active_view)
+                if isinstance(pages, dict)
+                else None
+            )
+            hook = getattr(page, "handle_delete", None)
+            if callable(hook) and hook(self):
+                return
+
         element = self.element_in_focus()
         if element is None:
             return
@@ -309,6 +362,11 @@ class App:
     def handle_return(self):
         if self.focus_region == "rail":
             self.focus_region = "main"
+            return
+
+        page = self.pages.get(self.active_view)
+        hook = getattr(page, "handle_escape", None)
+        if callable(hook) and hook(self):
             return
 
         if self.input_focus:
@@ -370,6 +428,12 @@ class KeyboardInput:
             self._fd = sys.stdin.fileno()
             self._old_settings = termios.tcgetattr(self._fd)
             tty.setcbreak(self._fd)
+            # Disable IXON (POSIX only; not reachable on Windows tests) so
+            # Ctrl+S (XOFF) and Ctrl+Q (XON) reach the app instead of
+            # freezing terminal output.
+            settings = termios.tcgetattr(self._fd)
+            settings[0] &= ~termios.IXON
+            termios.tcsetattr(self._fd, termios.TCSANOW, settings)
         return self
 
     def __exit__(self, exc_type, exc, tb) -> None:
@@ -478,9 +542,19 @@ def run_tui(
         with KeyboardInput() as keyboard:
             show_start_screen(keyboard=keyboard)
             render_app(app)
-            last_render = time.time()
+            last_content = time.monotonic()
             while not app.should_exit:
-                updated = False
+                shell_updated = False
+                now = time.monotonic()
+                pages = getattr(app, "pages", None)
+                page = (
+                    pages.get(app.active_view)
+                    if isinstance(pages, dict)
+                    else None
+                )
+                poll = getattr(page, "poll", None)
+                if callable(poll) and poll(app, now):
+                    shell_updated = True
 
                 event = keyboard.read_event()
                 if event is not None:
@@ -497,23 +571,39 @@ def run_tui(
                         app.toggle_focus()
                     else:
                         app.handle_char(key)
-                    updated = True
+                    shell_updated = True
 
-                now = time.time()
-                if now - last_render >= 1.0:
-                    updated = True
-                    last_render = now
-
-                if updated:
+                now = time.monotonic()
+                fps = resolve_tui_fps(getattr(app, "configs", None))
+                period = 1.0 / fps
+                if shell_updated:
                     render_app(app)
+                    last_content = now
+                elif not app.should_exit and now - last_content >= period:
+                    render_content(app)
+                    last_content = now
 
-                time.sleep(0.01)
+                remaining = last_content + period - time.monotonic()
+                sleep_time = min(0.01, remaining)
+                time.sleep(max(0.0, sleep_time))
 
     except KeyboardInterrupt:
         pass
     finally:
         errors: list[str] = []
         try:
+            try:
+                pages = getattr(app, "pages", None)
+                active_page = (
+                    pages.get(getattr(app, "active_view", None))
+                    if isinstance(pages, dict)
+                    else None
+                )
+                leave = getattr(active_page, "on_leave", None)
+                if callable(leave):
+                    leave(app)
+            except Exception:
+                pass
             if home_page is not None:
                 try:
                     home_page.stop_refresher()

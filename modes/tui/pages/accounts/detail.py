@@ -220,6 +220,8 @@ class AccountDetailPage(BasePage):
         self._target: Optional[AccountTarget] = None
         self._body = BodySnapshot()
         self._treasury = TreasurySnapshot()
+        self._content_version = 0
+        self._rendered_version = 0
         self._active_tab = 0
         self._values: dict[str, dict[str, str]] = {}
         self._bond_types: dict[str, str] = {}
@@ -312,6 +314,7 @@ class AccountDetailPage(BasePage):
             self._target = target
             self._body = BodySnapshot(status="loading")
             self._treasury = TreasurySnapshot(status="waiting")
+            self._content_version += 1
         self._start_worker(getattr(app, "node", None), target, generation)
 
     def _start_worker(self, node, target: AccountTarget, generation: int) -> None:
@@ -328,6 +331,7 @@ class AccountDetailPage(BasePage):
             if generation != self._generation:
                 return False
             self._body = body
+            self._content_version += 1
             return True
 
     def _publish_treasury(
@@ -337,6 +341,7 @@ class AccountDetailPage(BasePage):
             if generation != self._generation:
                 return False
             self._treasury = treasury
+            self._content_version += 1
             return True
 
     def _run_load(self, generation: int, node, address: bytes) -> None:
@@ -361,6 +366,7 @@ class AccountDetailPage(BasePage):
             generation = self._generation
             self._body = BodySnapshot(status="loading")
             self._treasury = TreasurySnapshot(status="waiting")
+            self._content_version += 1
         self._start_worker(getattr(app, "node", None), target, generation)
 
     def _parse_hex32(self, text: str, label: str) -> bytes:
@@ -488,6 +494,16 @@ class AccountDetailPage(BasePage):
         with self._lock:
             return self._target, self._body, self._treasury
 
+    def _snapshots_with_version(self):
+        with self._lock:
+            version = self._content_version
+            self._rendered_version = version
+            return self._target, self._body, self._treasury, version
+
+    def poll(self, app=None, now=None) -> bool:
+        with self._lock:
+            return self._content_version != self._rendered_version
+
     def _body_rows(self, body: BodySnapshot, usable: int, styles) -> list:
         if body.status == "loading":
             return [[("Loading body...", styles.muted)]]
@@ -579,7 +595,7 @@ class AccountDetailPage(BasePage):
         width = max(8, self._width)
         inner = width - 2
         usable = max(1, width - 4)
-        target, body, treasury = self._snapshots()
+        target, body, treasury, _ = self._snapshots_with_version()
 
         lines: list[str] = []
         if target is not None:
