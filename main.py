@@ -230,6 +230,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             data_dir=data_dir,
             configs=configs,
             node=node,
+            env_value=args.env_value,
         )
 
 

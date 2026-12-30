@@ -194,6 +194,29 @@ def _select_base(
     return _read_text_file(resolved), resolved, resolved.name
 
 
+def load_env_definitions(
+    machine: Machine,
+    source: str,
+    env: Optional[Env] = None,
+) -> Env:
+    """Parse an environment document and evaluate its definitions into env."""
+    definitions = parse_env_document(source)
+    target = env if env is not None else Env()
+    for definition in definitions:
+        try:
+            evaluation(machine, definition.form, [], target)
+        except Exception as exc:
+            raise SessionError(
+                f"Failed to evaluate definition '{definition.name}': {exc}"
+            ) from exc
+        if definition.name not in target.data:
+            raise SessionError(
+                f"Failed to evaluate definition '{definition.name}': "
+                "definition did not bind"
+            )
+    return target
+
+
 class Session:
     def __init__(
         self,
@@ -441,21 +464,8 @@ def create_session(
         Path(data_dir), configs, node, env_value
     )
     doc_hash = str_(source_text).hash()
-    definitions = parse_env_document(source_text)
     machine = Machine(node=node, meter_limit=None, mode="dynamic")
-    base = Env()
-    for definition in definitions:
-        try:
-            evaluation(machine, definition.form, [], base)
-        except Exception as exc:
-            raise SessionError(
-                f"Failed to evaluate definition '{definition.name}': {exc}"
-            ) from exc
-        if definition.name not in base.data:
-            raise SessionError(
-                f"Failed to evaluate definition '{definition.name}': "
-                "definition did not bind"
-            )
+    base = load_env_definitions(machine, source_text)
     return Session(
         machine=machine,
         base=base,
