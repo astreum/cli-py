@@ -22,7 +22,14 @@ class RunConsoleEnvTests(unittest.TestCase):
         self.data_dir = Path(self._tmp.name)
         self.configs = {"cli": {}, "node": {}}
 
-    def run_console(self, *, stdin_text="", env_value=None, configs=None):
+    def run_console(
+        self,
+        *,
+        stdin_text="",
+        env_value=None,
+        entry_expr_str=None,
+        configs=None,
+    ):
         out = io.StringIO()
         err = io.StringIO()
         with mock.patch("sys.stdin", io.StringIO(stdin_text)):
@@ -32,6 +39,7 @@ class RunConsoleEnvTests(unittest.TestCase):
                     configs=self.configs if configs is None else configs,
                     node=None,
                     env_value=env_value,
+                    entry_expr_str=entry_expr_str,
                 )
         return code, out.getvalue(), err.getvalue()
 
@@ -104,6 +112,35 @@ class RunConsoleEnvTests(unittest.TestCase):
         self.assertIn("1", out)
         self.assertIn("Console mode", err)
 
+    def test_expr_calls_bound_closure_with_args(self):
+        code, out, err = self.run_console(
+            env_value="('(n m) '(n m +) closure 'add def)",
+            entry_expr_str="(2 3 add)",
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(out.strip(), "5")
+        self.assertIn("Console mode", err)
+
+    def test_expr_runs_before_repl_and_bindings_persist(self):
+        code, out, _ = self.run_console(
+            env_value="(1 'base def)",
+            entry_expr_str="(base 2 + 'x def)",
+            stdin_text="x\n",
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(out.strip(), "3")
+
+    def test_expr_without_implicit_call_evaluates_normally(self):
+        code, out, _ = self.run_console(entry_expr_str="(2 3 +)")
+        self.assertEqual(code, 0)
+        self.assertEqual(out.strip(), "5")
+
+    def test_invalid_expr_reports_error_and_returns_one(self):
+        code, out, err = self.run_console(entry_expr_str="(")
+        self.assertEqual(code, 1)
+        self.assertEqual(out, "")
+        self.assertIn("Error:", err)
+
 
 class MainConsoleEnvFlagTests(unittest.TestCase):
     def setUp(self):
@@ -134,6 +171,17 @@ class MainConsoleEnvFlagTests(unittest.TestCase):
         run_console = self.mocks["main.run_console"]
         run_console.assert_called_once()
         self.assertEqual(run_console.call_args.kwargs.get("env_value"), "a" * 64)
+
+    def test_main_parses_and_passes_expr_flag_to_console(self):
+        import main as main_module
+
+        code = main_module.main(["--console", "--expr", "(2 3 add)"])
+        self.assertEqual(code, 0)
+        run_console = self.mocks["main.run_console"]
+        run_console.assert_called_once()
+        self.assertEqual(
+            run_console.call_args.kwargs.get("entry_expr_str"), "(2 3 add)"
+        )
 
 
 if __name__ == "__main__":

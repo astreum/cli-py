@@ -231,6 +231,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             configs=configs,
             node=node,
             env_value=args.env_value,
+            entry_expr_str=args.expr,
         )
 
 
