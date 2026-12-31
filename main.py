@@ -7,6 +7,7 @@ from utils.config import build_node_config, load_config, redact_args, redact_con
 from utils.data import ensure_data_dir
 
 from modes.console import run_console
+from modes.terminal import run_terminal
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Astreum CLI")
@@ -34,6 +35,12 @@ def build_parser() -> argparse.ArgumentParser:
         dest="console_mode",
         action="store_true",
         help="Launch interactive console REPL",
+    )
+    parser.add_argument(
+        "--terminal",
+        dest="terminal_mode",
+        action="store_true",
+        help="Launch a terminal app renderer (requires --expr)",
     )
     parser.add_argument(
         "--api-port",
@@ -173,10 +180,22 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     selected_modes = sum(
         bool(flag)
-        for flag in (args.tui_mode, args.headless_mode, args.eval_mode, args.console_mode)
+        for flag in (
+            args.tui_mode,
+            args.headless_mode,
+            args.eval_mode,
+            args.console_mode,
+            args.terminal_mode,
+        )
     )
     if selected_modes > 1:
-        parser.error("Select only one mode: --tui, --headless, --eval, or --console.")
+        parser.error(
+            "Select only one mode: --tui, --headless, --eval, --console, or --terminal."
+        )
+    if args.terminal_mode and args.expr is None:
+        sys.stderr.write("error: --terminal requires --expr\n")
+        sys.stderr.flush()
+        return 1
 
     data_dir = ensure_data_dir()
     configs = load_config(data_dir)
@@ -227,6 +246,15 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     elif args.console_mode:
         return run_console(
+            data_dir=data_dir,
+            configs=configs,
+            node=node,
+            env_value=args.env_value,
+            entry_expr_str=args.expr,
+        )
+
+    elif args.terminal_mode:
+        return run_terminal(
             data_dir=data_dir,
             configs=configs,
             node=node,

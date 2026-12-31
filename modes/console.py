@@ -3,51 +3,20 @@ import sys
 from pathlib import Path
 from typing import Any, Optional
 
-from astreum.expression import NIL, get_expr_builtin_tag, get_expr_tag, link, symbol
 from astreum.machine.main import Machine
 from astreum.machine.environment import Env
 from astreum.machine.tokenizer import tokenize
 from astreum.machine.parser import parse
 from astreum.machine.evaluator import evaluation
-from astreum.machine.operators.main import OPERATOR_LIST
 
-from modes.evaluation.language import _wrap_as_fn_call
-from utils.session import SessionError, _select_base, load_env_definitions
-
-
-def _chain_items(expr):
-    items = []
-    current = expr
-    while (
-        get_expr_builtin_tag(current) == "link"
-        and not (current.head is None and current.tail is None)
-    ):
-        items.append(current.head)
-        current = current.tail
-    return items
-
-
-def _chain(items):
-    result = NIL
-    for item in reversed(items):
-        result = link(item, result)
-    return result
-
-
-def _prepare_entry(expr, env):
-    items = _chain_items(expr)
-    if (
-        len(items) >= 2
-        and get_expr_tag(items[-1]) == "symbol"
-        and items[-1].value not in OPERATOR_LIST
-    ):
-        name = items[-1].value
-        body = env.get(name)
-        if body is not None:
-            if get_expr_tag(body) in ("lex", "dyn", "pure"):
-                return _chain(items + [symbol("apply")])
-            return _wrap_as_fn_call(items[:-1], body)
-    return expr
+from modes.entry import (
+    _chain,
+    _chain_items,
+    _prepare_entry,
+    load_base_env,
+    parse_entry_expression,
+)
+from utils.session import SessionError
 
 
 def _run_expression(machine, expr, env) -> None:
@@ -71,10 +40,14 @@ def run_console(
     base = Env()
     if env_value is not None:
         try:
-            source_text, _, _ = _select_base(
-                Path(data_dir), configs, node, env_value
+            load_base_env(
+                machine,
+                data_dir=data_dir,
+                configs=configs,
+                node=node,
+                env_value=env_value,
+                env=base,
             )
-            load_env_definitions(machine, source_text, base)
         except SessionError as exc:
             sys.stderr.write(f"error: {exc}\n")
             sys.stderr.flush()
@@ -86,8 +59,8 @@ def run_console(
 
     if entry_expr_str is not None:
         try:
-            expr, _ = parse(tokenize(entry_expr_str))
-            _run_expression(machine, _prepare_entry(expr, env), env)
+            expr = parse_entry_expression(entry_expr_str, env)
+            _run_expression(machine, expr, env)
         except Exception as e:
             sys.stderr.write(f"Error: {e}\n")
             sys.stderr.flush()
